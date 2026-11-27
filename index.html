@@ -151,7 +151,7 @@ input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid 
       <div class="card full"><h3>Replies · last 7 days</h3><div id="dWeek"></div></div>
       <div class="card full"><h3>Coming next</h3>
         <ul class="road">
-          <li><b>Step 2</b> — connect your AnythingLLM HUNTER workspace (documents + memory)</li>
+          <li><b>Step 2 ✓</b> — AnythingLLM workspace link (set it up in Settings)</li>
           <li><b>Step 3</b> — Online Spends dashboard from Gmail</li>
           <li><b>Step 4</b> — actions: reminders, notes, work tools (Excel / Power BI)</li>
           <li><b>Step 5</b> — optional real APK in the Play-style installer</li>
@@ -165,13 +165,27 @@ input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid 
       <h3>Brain mode</h3>
       <select id="sMode">
         <option value="auto">Auto — laptop first, then free cloud</option>
+        <option value="anythingllm">Laptop · AnythingLLM workspace</option>
         <option value="ollama">Laptop only (Ollama)</option>
         <option value="groq">Groq only</option>
         <option value="gemini">Gemini only</option>
         <option value="openrouter">OpenRouter only</option>
       </select>
       <label>Auto order (comma separated)</label>
-      <input id="sOrder" placeholder="ollama,groq,gemini,openrouter">
+      <input id="sOrder" placeholder="anythingllm,ollama,groq,gemini,openrouter">
+    </div>
+
+    <div class="card" style="margin-top:10px" data-p="anythingllm">
+      <h3>Laptop · AnythingLLM workspace</h3>
+      <label>Tailscale HTTPS address (port 8443)</label>
+      <input data-k="url" placeholder="https://your-laptop.tailxxxx.ts.net:8443">
+      <label>API key — AnythingLLM → Settings → Developer API</label>
+      <input data-k="key" type="password" placeholder="XXXXXXX-XXXXXXX-…">
+      <label>Workspace</label>
+      <input data-k="model" list="anythingllm-models" placeholder="hunter-test"><datalist id="anythingllm-models"></datalist>
+      <div class="inline"><button class="btn" data-act="test">Test</button><button class="btn" data-act="models">Fetch workspaces</button></div>
+      <div class="hint">Uses your documents and memory in that workspace. Only works while the laptop is on.</div>
+      <div class="res"></div>
     </div>
 
     <div class="card" style="margin-top:10px" data-p="ollama">
@@ -232,7 +246,7 @@ input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid 
       </div>
       <input type="file" id="sFile" accept="application/json" hidden>
     </div>
-    <div class="sub" style="text-align:center;margin:16px 0">HUNTER mobile · v0.1 (Step 1)</div>
+    <div class="sub" style="text-align:center;margin:16px 0">HUNTER mobile · v0.2 (Step 2)</div>
   </section>
 </main>
 
@@ -253,7 +267,8 @@ const LS = {
 };
 const DEFAULTS = {
   mode: "auto",
-  order: ["ollama","groq","gemini","openrouter"],
+  order: ["anythingllm","ollama","groq","gemini","openrouter"],
+  anythingllm: { url: "", key: "", model: "hunter-test" },
   ollama: { url: "", model: "qwen3:4b" },
   groq: { key: "", model: "openai/gpt-oss-120b" },
   gemini: { key: "", model: "gemini-3.8-flash" },
@@ -261,7 +276,9 @@ const DEFAULTS = {
   voiceLang: "en-IN", voiceLoop: false, speakChat: false, rate: 1
 };
 const S = Object.assign(structuredClone(DEFAULTS), LS.get("hunter.settings", {}));
-for (const p of ["ollama","groq","gemini","openrouter"]) S[p] = Object.assign({}, DEFAULTS[p], S[p] || {});
+const ALLP = ["anythingllm","ollama","groq","gemini","openrouter"];
+for (const p of ALLP) S[p] = Object.assign({}, DEFAULTS[p], S[p] || {});
+if (!S.order.includes("anythingllm")){ S.order.unshift("anythingllm"); LS.set("hunter.settings", S); }
 const saveS = () => LS.set("hunter.settings", S);
 
 let chat = LS.get("hunter.chat", []);           // {role, content, provider?, ms?, t}
@@ -298,7 +315,8 @@ async function withTimeout(promiseFn, ms){
 
 /* ============ providers ============ */
 const PROV = {
-  ollama: { name:"Laptop (Ollama)", ready:()=>!!S.ollama.url && !!S.ollama.model,
+  anythingllm: { name:"Laptop (AnythingLLM)", alm:true, laptop:true, ready:()=>!!S.anythingllm.url && !!S.anythingllm.key && !!S.anythingllm.model },
+  ollama: { name:"Laptop (Ollama)", laptop:true, ready:()=>!!S.ollama.url && !!S.ollama.model,
     url:()=>S.ollama.url.replace(/\/+$/,"")+"/v1/chat/completions", headers:()=>({}) },
   groq: { name:"Groq", ready:()=>!!S.groq.key && !!S.groq.model,
     url:()=>"https://api.groq.com/openai/v1/chat/completions", headers:()=>({ Authorization:"Bearer "+S.groq.key }) },
@@ -339,6 +357,22 @@ async function streamGemini(messages, onTok, signal){
     for (const pt of parts) if (pt.text && !pt.thought) onTok(pt.text);
   });
 }
+const almBase = () => S.anythingllm.url.replace(/\/+$/,"");
+async function streamALM(messages, onTok, signal){
+  const last = messages.filter(m=>m.role==="user").pop();
+  const sys = messages.find(m=>m.role==="system");
+  const res = await fetch(almBase()+"/api/v1/workspace/"+encodeURIComponent(S.anythingllm.model)+"/stream-chat", { method:"POST", signal,
+    headers:{ "Content-Type":"application/json", Authorization:"Bearer "+S.anythingllm.key },
+    body: JSON.stringify({ message: (sys ? "[Context: "+sys.content+"]\n\n" : "") + last.content, mode:"chat", sessionId:"hunter-mobile" }) });
+  if (!res.ok) throw await apiError(res);
+  await readSSE(res, j => {
+    if (j.error) throw new Error(String(j.error));
+    if (j.textResponse && (j.type === "textResponseChunk" || j.type === "textResponse")) onTok(j.textResponse);
+  });
+}
+async function pingALM(){
+  try{ const r = await withTimeout(sig => fetch(almBase()+"/api/ping",{signal:sig}), 3000); return r.ok; }catch{ return false; }
+}
 async function apiError(res){
   const raw = await res.text(); let m = raw;
   try { const j = JSON.parse(raw); const e = Array.isArray(j) ? j[0].error : j.error; if (e) m = (e.message || JSON.stringify(e)) + (e.status ? " ["+e.status+"]" : ""); } catch {}
@@ -353,7 +387,8 @@ async function readSSE(res, onJson){
       const line = buf.slice(0,i).trim(); buf = buf.slice(i+1);
       if (!line.startsWith("data:")) continue;
       const data = line.slice(5).trim(); if (data === "[DONE]") return;
-      try { onJson(JSON.parse(data)); } catch {}
+      let j; try { j = JSON.parse(data); } catch { continue; }
+      onJson(j);
     }
   }
 }
@@ -393,13 +428,15 @@ async function ask(text, opts = {}){
   for (const p of order){
     if (!PROV[p].ready()){ continue; }
     if (p === "ollama" && S.mode === "auto" && !(await pingLaptop())){ bumpFall(p, "laptop offline"); continue; }
+    if (p === "anythingllm" && S.mode === "auto" && !(await pingALM())){ bumpFall(p, "laptop offline"); continue; }
     msg.provider = p; msg.content = ""; paintMsg(el, msg, true);
     const t0 = performance.now();
     try{
       currentAbort = new AbortController();
       const kill = setTimeout(()=>currentAbort.abort(), 90000);
       const onTok = tok => { msg.content += tok; paintMsg(el, msg, true); };
-      if (PROV[p].gemini) await streamGemini(history, onTok, currentAbort.signal);
+      if (PROV[p].alm) await streamALM(history, onTok, currentAbort.signal);
+      else if (PROV[p].gemini) await streamGemini(history, onTok, currentAbort.signal);
       else await streamOpenAI(p, history, onTok, currentAbort.signal);
       clearTimeout(kill);
       if (!stripThink(msg.content).trim()) throw new Error("empty reply");
@@ -547,7 +584,7 @@ function refreshDash(){
   $("#dFall").textContent = stats.fall[today()] || 0;
   $("#dMode").textContent = S.mode === "auto" ? "Auto" : PROV[S.mode].name;
   $("#dModeSub").textContent = S.mode === "auto" ? S.order.map(p=>PROV[p]?PROV[p].name:p).join(" → ") : "manual";
-  $("#dProv").innerHTML = ["ollama","groq","gemini","openrouter"].map(p=>{
+  $("#dProv").innerHTML = ALLP.map(p=>{
     const pr = stats.prov[p] || {}; const ready = PROV[p].ready();
     const recentErr = pr.err && (!pr.ok || pr.errT > pr.ok);
     const cls = !ready ? "" : recentErr ? "bad" : pr.ok ? "ok" : "warn";
@@ -566,7 +603,7 @@ function refreshDash(){
 }
 $("#dRefresh").onclick = async () => {
   await pingLaptop();
-  for (const p of ["groq","gemini","openrouter"]) if (PROV[p].ready()) await testProvider(p, null);
+  for (const p of ["anythingllm","groq","gemini","openrouter"]) if (PROV[p].ready()) await testProvider(p, null);
   refreshDash(); toast("Checked");
 };
 
@@ -608,7 +645,7 @@ async function testProvider(p, resEl){
   const t0 = performance.now(); let out = "";
   try{
     const msgs = [{role:"system",content:"Reply with one short word."},{role:"user",content:"Say ready."}];
-    await withTimeout(sig => PROV[p].gemini ? streamGemini(msgs, t=>out+=t, sig) : streamOpenAI(p, msgs, t=>out+=t, sig), 30000);
+    await withTimeout(sig => PROV[p].alm ? streamALM(msgs, t=>out+=t, sig) : PROV[p].gemini ? streamGemini(msgs, t=>out+=t, sig) : streamOpenAI(p, msgs, t=>out+=t, sig), 30000);
     const ms = Math.round(performance.now()-t0);
     const pr = stats.prov[p] = stats.prov[p] || {}; pr.ok = Date.now(); pr.ms = ms; pr.err = null; saveStats();
     say("✓ Works ("+(ms/1000).toFixed(1)+"s): "+stripThink(out).slice(0,40), true);
@@ -624,6 +661,7 @@ async function fetchModels(p, resEl){
   resEl.style.color = "var(--muted)"; resEl.textContent = "Loading models…";
   try{
     let ids = [];
+    if (p === "anythingllm"){ const r = await fetch(almBase()+"/api/v1/workspaces",{headers:{Authorization:"Bearer "+S.anythingllm.key}}); if (!r.ok) throw await apiError(r); const j = await r.json(); ids = j.workspaces.map(w=>w.slug); }
     if (p === "ollama"){ const j = await (await fetch(S.ollama.url.replace(/\/+$/,"")+"/api/tags")).json(); ids = j.models.map(m=>m.name); }
     if (p === "groq"){ const j = await (await fetch("https://api.groq.com/openai/v1/models",{headers:{Authorization:"Bearer "+S.groq.key}})).json(); ids = j.data.map(m=>m.id); }
     if (p === "openrouter"){ const j = await (await fetch("https://openrouter.ai/api/v1/models")).json(); ids = j.data.filter(m=>m.id.endsWith(":free")).map(m=>m.id); }
@@ -631,7 +669,7 @@ async function fetchModels(p, resEl){
       ids = j.models.filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace(/^models\//,"")); }
     ids.sort();
     $("#"+p+"-models").innerHTML = ids.map(i=>'<option value="'+esc(i)+'">').join("");
-    resEl.style.color = "var(--ok)"; resEl.textContent = ids.length+" models found — tap the Model box to pick one.";
+    resEl.style.color = "var(--ok)"; resEl.textContent = ids.length+(p==="anythingllm"?" workspaces":" models")+" found — tap the box above to pick one.";
   }catch(e){ resEl.style.color = "var(--bad)"; resEl.textContent = "✗ Couldn't load models: "+(e.message||e); }
 }
 
