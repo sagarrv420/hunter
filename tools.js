@@ -418,11 +418,18 @@ function renderTools(){
         <div class="chips" id="gSize">${[["1:1", 1024, 1024], ["9:16", 768, 1344], ["16:9", 1344, 768], ["4:5", 896, 1120]].map(([l, w, h], i) => `<button class="chipb ${i === 0 ? "on" : ""}" data-w="${w}" data-h="${h}">${l}</button>`).join("")}</div>
         <div class="inline"><button class="btn" data-improve>✨ Improve prompt</button><button class="btn primary" data-gen>Generate</button></div>
         <div id="gOut"></div>
-        <div class="hint">Free service (Pollinations): about one image every 15 seconds.</div></div>
+        <div class="hint">${S.polKey ? "Using your Pollinations account: no watermark." : "Free without an account: may add a watermark. Add your free Pollinations key below to remove it."}</div>
+        <details style="margin-top:8px"><summary class="sub">Pollinations key (removes watermark)</summary>
+          <div class="sub" style="margin-top:6px">Sign up free at <b>enter.pollinations.ai</b> → create a key → paste it here. Stored only on this phone.</div>
+          <input id="polKey" type="password" value="${esc(S.polKey || "")}" placeholder="sk_… or pk_…" style="margin-top:6px"></details></div>
       <div class="card" style="margin-top:10px"><h3>Edit a photo</h3>
         <div class="inline"><button class="btn primary" data-ed="camera">📷 Camera</button><button class="btn" data-ed="gallery">🖼 Gallery</button></div></div>
+      <div class="card" style="margin-top:10px"><h3>Shots from a YouTube link</h3>
+        <div class="sub">Paste a YouTube or Shorts link: HUNTER loads YouTube's official cover and 3 auto-captured moments (about 25%, 50% and 75% in).</div>
+        <div class="inline"><input id="ytUrl" placeholder="https://youtu.be/…" style="flex:1"><button class="btn primary" data-yt>Get shots</button></div>
+        <div class="frames" id="ytFrames"></div></div>
       <div class="card" style="margin-top:10px"><h3>Grab shots from a video</h3>
-        <div class="sub">Pick a video saved on your phone. Scrub to a moment and capture it, or let HUNTER pick 6 shots. For online videos, download or screen-record them first.</div>
+        <div class="sub">Pick a video saved on your phone. Scrub to a moment and capture it, or let HUNTER pick 6 shots. For YouTube or Kick moments you choose yourself: use your phone's <b>Screen recorder</b> while the video plays, then pick that recording here and tap <b>Auto-pick 6 shots</b>.</div>
         <div class="inline"><button class="btn primary" data-vid>🎬 Choose video</button></div>
         <video id="vEl" controls playsinline style="width:100%;border-radius:10px;margin-top:8px;display:none"></video>
         <div class="inline" id="vBtns" style="display:none"><button class="btn" data-cap>Capture this frame</button><button class="btn" data-auto>Auto-pick 6 shots</button></div>
@@ -511,9 +518,17 @@ function bindTools(){
     const style = TV.querySelector("#gStyle .on").dataset.style; const sz = TV.querySelector("#gSize .on");
     const add = { Photo: ", photorealistic, natural light, high detail", Logo: ", minimal flat vector logo, clean shapes, centered, plain white background, no text artifacts", Illustration: ", digital illustration, rich colors", Poster: ", bold poster design, striking composition", "3D": ", 3D render, soft studio lighting", Anime: ", anime style, detailed" }[style];
     const seed = Math.floor(Math.random() * 1e9);
-    const url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(p + add) + "?width=" + sz.dataset.w + "&height=" + sz.dataset.h + "&seed=" + seed + "&nologo=true&model=flux";
+    const qs = "?width=" + sz.dataset.w + "&height=" + sz.dataset.h + "&seed=" + seed + "&nologo=true&model=flux";
+    let url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(p + add) + qs;
     const out = document.getElementById("gOut");
     out.innerHTML = '<div class="sub" style="margin-top:10px">Creating… (10–40 s)</div>'; b.disabled = true;
+    if (S.polKey){
+      try{
+        const r = await fetch("https://gen.pollinations.ai/image/" + encodeURIComponent(p + add) + qs, { headers: { Authorization: "Bearer " + S.polKey } });
+        if (!r.ok) throw new Error(r.status + " " + (await r.text()).slice(0, 120));
+        url = URL.createObjectURL(await r.blob());
+      }catch(e){ toast("Account key failed (" + e.message + "), using free mode"); }
+    }
     const img = new Image(); img.crossOrigin = "anonymous"; img.className = "genimg";
     img.onload = () => {
       b.disabled = false; out.innerHTML = ""; out.appendChild(img);
@@ -532,6 +547,22 @@ function bindTools(){
   });
 
   /* image: edit sources */
+  const pk = document.getElementById("polKey"); if (pk) pk.onchange = () => { S.polKey = pk.value.replace(/\s+/g, ""); saveS(); renderTools(); toast(S.polKey ? "Key saved: no watermark" : "Key removed"); };
+  on("[data-yt]", async b => {
+    const v = document.getElementById("ytUrl").value.trim();
+    const m = v.match(/(?:youtu\.be\/|v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/) || v.match(/^([\w-]{11})$/);
+    const box = document.getElementById("ytFrames");
+    if (!m){ box.innerHTML = '<div class="res" style="color:var(--bad)">Paste a YouTube video or Shorts link.</div>'; return; }
+    const id = m[1]; box.innerHTML = "";
+    const shots = [["maxresdefault", "Cover"], ["hq1", "~25%"], ["hq2", "~50%"], ["hq3", "~75%"]];
+    for (const [f, label] of shots){
+      const im = new Image(); im.crossOrigin = "anonymous"; im.title = label;
+      im.onload = () => { if (f === "maxresdefault" && im.naturalWidth <= 120){ im.src = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; return; } im.onclick = () => loadIntoEditor(im.src); };
+      im.onerror = () => { if (im.src.includes("maxresdefault")){ im.src = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; return; } if (im.crossOrigin){ im.crossOrigin = null; im.removeAttribute("crossorigin"); im.src = im.src + "?r"; im.onclick = () => { window.open(im.src, "_blank"); toast("Long-press to save"); }; } else im.remove(); };
+      im.src = "https://i.ytimg.com/vi/" + id + "/" + f + ".jpg"; box.appendChild(im);
+    }
+    toast("Tap a shot to edit it");
+  });
   on("[data-ed]", async b => { const f = await pickFile("image/*", b.dataset.ed === "camera" ? "environment" : null); if (f) loadIntoEditor(f); });
 
   /* video frames */
