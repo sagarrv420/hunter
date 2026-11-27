@@ -418,8 +418,8 @@ function renderTools(){
         <div class="chips" id="gSize">${[["1:1", 1024, 1024], ["9:16", 768, 1344], ["16:9", 1344, 768], ["4:5", 896, 1120]].map(([l, w, h], i) => `<button class="chipb ${i === 0 ? "on" : ""}" data-w="${w}" data-h="${h}">${l}</button>`).join("")}</div>
         <div class="inline"><button class="btn" data-improve>✨ Improve prompt</button><button class="btn primary" data-gen>Generate</button></div>
         <div id="gOut"></div>
-        <div class="hint">${S.polKey ? "Using your Pollinations account: no watermark." : "Free without an account: may add a watermark. Add your free Pollinations key below to remove it."}</div>
-        <details style="margin-top:8px"><summary class="sub">Pollinations key (removes watermark)</summary>
+        <div class="hint">Made free on your Cloudflare account (no watermark, ~150 images/day). If that's used up, HUNTER falls back to Pollinations, which may add a watermark.</div>
+        <details style="margin-top:8px"><summary class="sub">Backup: Pollinations key (optional)</summary>
           <div class="sub" style="margin-top:6px">Sign up free at <b>enter.pollinations.ai</b> → create a key → paste it here. Stored only on this phone.</div>
           <input id="polKey" type="password" value="${esc(S.polKey || "")}" placeholder="sk_… or pk_…" style="margin-top:6px"></details></div>
       <div class="card" style="margin-top:10px"><h3>Edit a photo</h3>
@@ -522,7 +522,22 @@ function bindTools(){
     let url = "https://image.pollinations.ai/prompt/" + encodeURIComponent(p + add) + qs;
     const out = document.getElementById("gOut");
     out.innerHTML = '<div class="sub" style="margin-top:10px">Creating… (10–40 s)</div>'; b.disabled = true;
-    if (S.polKey){
+    const relay = S.imgRelay === undefined ? "https://hunter-images.rvsagar-rao.workers.dev" : S.imgRelay;
+    let done = false;
+    if (relay){
+      try{
+        const r = await fetch(relay, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: p + add }) });
+        if (!r.ok) throw new Error(r.status + " " + (await r.text()).slice(0, 120));
+        // FLUX returns a square image: centre-crop to the chosen shape
+        const bm = await createImageBitmap(await r.blob());
+        const want = sz.dataset.w / sz.dataset.h; let cw = bm.width, ch = bm.height;
+        if (want > 1) ch = Math.round(cw / want); else if (want < 1) cw = Math.round(ch * want);
+        const c = document.createElement("canvas"); c.width = cw; c.height = ch;
+        c.getContext("2d").drawImage(bm, (bm.width - cw) / 2, (bm.height - ch) / 2, cw, ch, 0, 0, cw, ch);
+        url = URL.createObjectURL(await canvasBlob(c, "image/jpeg", 0.93)); done = true;
+      }catch(e){ toast("Cloudflare image failed (" + e.message + "), using backup"); }
+    }
+    if (!done && S.polKey){
       try{
         const r = await fetch("https://gen.pollinations.ai/image/" + encodeURIComponent(p + add) + qs, { headers: { Authorization: "Bearer " + S.polKey } });
         if (!r.ok) throw new Error(r.status + " " + (await r.text()).slice(0, 120));
