@@ -253,7 +253,7 @@ input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid 
       </div>
       <input type="file" id="sFile" accept="application/json" hidden>
     </div>
-    <div class="sub" style="text-align:center;margin:16px 0">HUNTER mobile · v0.3</div>
+    <div class="sub" style="text-align:center;margin:16px 0">HUNTER mobile · v0.4</div>
   </section>
 </main>
 
@@ -436,7 +436,7 @@ async function ask(text, opts = {}){
   chat.push({ role:"user", content:text, t:Date.now() }); saveChat(); renderChat();
 
   const history = [{ role:"system", content:sys }].concat(
-    chat.filter(m=>m.role==="user"||m.role==="assistant").slice(-20).map(m=>({ role:m.role, content:stripThink(m.content) })));
+    chat.filter(m=>(m.role==="user"||m.role==="assistant") && !m.private).slice(-20).map(m=>({ role:m.role, content:stripThink(m.content) })));
 
   const lastU = history[history.length-1];
   if (opts.aiText) lastU.content = opts.aiText;
@@ -508,6 +508,7 @@ function renderChat(returnLast){
 }
 function paintMsg(el, m, streaming){
   el.className = "msg " + m.role;
+  if (m.role === "phone"){ el.className = "msg assistant"; el.innerHTML = (m.html || "") + '<div class="meta">📱 on this phone · private</div>'; return; }
   if (m.role === "user" || m.role === "note"){ el.innerHTML = esc(m.content).replace(/\n/g,"<br>"); return; }
   const body = m.content ? md(m.content) : '<span class="sub">thinking…</span>';
   const who = m.provider ? PROV[m.provider].name : "";
@@ -721,5 +722,6 @@ setInterval(pingLaptop, 60000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 <script src="tools.js"></script>
+<script src="phone.js"></script>
 </body>
 </html>

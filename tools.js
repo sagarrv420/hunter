@@ -195,7 +195,7 @@ window.hunterIntercept = async (text, voice) => {
     chat.push({ role: "user", content: t, t: Date.now() }); saveChat(); renderChat();
     try{
       const task = await taskFromText(t);
-      chat.push({ role: "note", content: "✅ Task added: " + task.text + (task.due ? " — " + new Date(task.due).toLocaleString() + (S.ntfyTopic ? " (phone reminder set)" : " (set up reminders in Tools → Tasks)") : ""), t: Date.now() });
+      chat.push({ role: "note", content: "✅ Task added: " + task.text + (task.due ? " — " + new Date(task.due).toLocaleString() + ((S.ntfyTopic || window.HunterPhone) ? " (phone reminder set)" : " (set up reminders in Tools → Tasks)") : ""), t: Date.now() });
       if (voice) await speak("Done. " + task.text + (task.due ? ", " + new Date(task.due).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" }) : ""));
     }catch(e){ chat.push({ role: "note", content: "⚠️ Couldn't add task: " + e.message, t: Date.now() }); }
     saveChat(); renderChat(); return true;

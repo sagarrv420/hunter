@@ -1,0 +1,655 @@
+package com.sagar.hunter;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.database.Cursor;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.location.Address;
+import android.location.Geocoder;
+import android.location.Location;
+import android.location.LocationManager;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.AlarmClock;
+import android.provider.CalendarContract;
+import android.provider.CallLog;
+import android.provider.ContactsContract;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.telephony.SmsManager;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * JavaScript bridge: window.HunterPhone.call(id, method, argsJson).
+ * Every result is delivered back with window.__hpCb(id, {ok, data | error}).
+ * Only pages from sagarrv420.github.io can use it. Phone data is returned to the page only;
+ * the bridge itself never sends anything to the internet.
+ */
+public class Bridge {
+    private final Activity act;
+    private final WebView web;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService bg = Executors.newSingleThreadExecutor();
+    private volatile String pageUrl = "";
+    private int nextReq = 100;
+    private final Map<Integer, Runnable[]> pending = new HashMap<>();
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private SpeechRecognizer rec;
+    private String recId = null;
+
+    public Bridge(Activity act, WebView web) {
+        this.act = act;
+        this.web = web;
+        tts = new TextToSpeech(act.getApplicationContext(), status -> ttsReady = (status == TextToSpeech.SUCCESS));
+        ReminderReceiver.ensureChannel(act);
+    }
+
+    void setPageUrl(String url) { pageUrl = url == null ? "" : url; }
+
+    private boolean trusted() {
+        try { return MainActivity.HOST.equals(Uri.parse(pageUrl).getHost()); } catch (Exception e) { return false; }
+    }
+
+    /* ---------------- reply helpers ---------------- */
+    private void reply(String id, Object data) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("data", data == null ? JSONObject.NULL : data);
+            send(id, o);
+        } catch (Exception e) { fail(id, e.toString()); }
+    }
+
+    private void fail(String id, String err) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", false);
+            o.put("error", err == null ? "error" : err);
+            send(id, o);
+        } catch (Exception ignored) { }
+    }
+
+    private void send(String id, JSONObject o) {
+        final String js = "window.__hpCb && window.__hpCb(" + JSONObject.quote(id) + "," + o.toString() + ")";
+        main.post(() -> web.evaluateJavascript(js, null));
+    }
+
+    private void event(String type, String text) {
+        final String js = "window.__hpEvt && window.__hpEvt(" + JSONObject.quote(type) + "," + JSONObject.quote(text == null ? "" : text) + ")";
+        main.post(() -> web.evaluateJavascript(js, null));
+    }
+
+    /* ---------------- permissions ---------------- */
+    private static String[] permsFor(String name) {
+        switch (name) {
+            case "contacts": return new String[]{Manifest.permission.READ_CONTACTS};
+            case "call": return new String[]{Manifest.permission.CALL_PHONE};
+            case "calllog": return new String[]{Manifest.permission.READ_CALL_LOG};
+            case "sms": return new String[]{Manifest.permission.READ_SMS};
+            case "smssend": return new String[]{Manifest.permission.SEND_SMS};
+            case "calendar": return new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR};
+            case "location": return new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
+            case "mic": return new String[]{Manifest.permission.RECORD_AUDIO};
+            case "notify":
+                return Build.VERSION.SDK_INT >= 33 ? new String[]{Manifest.permission.POST_NOTIFICATIONS} : new String[0];
+            case "media":
+                return Build.VERSION.SDK_INT >= 33
+                        ? new String[]{Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO}
+                        : new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
+            default: return new String[0];
+        }
+    }
+
+    private boolean has(String[] perms) {
+        for (String p : perms) if (act.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
+        return true;
+    }
+
+    /** Runs ok on a background thread once all permissions in the groups are granted. */
+    private void need(String id, String[] groups, Runnable ok) {
+        List<String> missing = new ArrayList<>();
+        for (String g : groups) for (String p : permsFor(g))
+            if (act.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+        if (missing.isEmpty()) { bg.execute(ok); return; }
+        main.post(() -> {
+            int code = nextReq++;
+            pending.put(code, new Runnable[]{ok, () -> fail(id, "permission_denied")});
+            act.requestPermissions(missing.toArray(new String[0]), code);
+        });
+    }
+
+    void onPermissionResult(int code, int[] results) {
+        Runnable[] r = pending.remove(code);
+        if (r == null) return;
+        boolean all = results.length > 0;
+        for (int g : results) if (g != PackageManager.PERMISSION_GRANTED) all = false;
+        if (all) bg.execute(r[0]); else r[1].run();
+    }
+
+    /* ---------------- entry point ---------------- */
+    @JavascriptInterface
+    public boolean available() { return trusted(); }
+
+    @JavascriptInterface
+    public void call(String id, String method, String argsJson) {
+        if (!trusted()) { fail(id, "untrusted_page"); return; }
+        final JSONObject a;
+        try { a = new JSONObject(argsJson == null || argsJson.isEmpty() ? "{}" : argsJson); }
+        catch (Exception e) { fail(id, "bad_args"); return; }
+        try {
+            switch (method) {
+                case "status": reply(id, status()); break;
+                case "perm": {
+                    JSONArray g = a.optJSONArray("groups");
+                    String[] groups = new String[g == null ? 0 : g.length()];
+                    for (int i = 0; i < groups.length; i++) groups[i] = g.optString(i);
+                    need(id, groups, () -> reply(id, status()));
+                    break;
+                }
+                case "contacts": need(id, new String[]{"contacts"}, () -> reply(id, contacts(a.optString("q"), a.optInt("limit", 20)))); break;
+                case "call": need(id, new String[]{"call"}, () -> main.post(() -> {
+                    try {
+                        act.startActivity(new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(a.optString("number")))));
+                        reply(id, "calling");
+                    } catch (Exception e) { fail(id, e.getMessage()); }
+                })); break;
+                case "dial": main.post(() -> {
+                    try { act.startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(a.optString("number"))))); reply(id, "dialer"); }
+                    catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "calllog": need(id, new String[]{"calllog"}, () -> reply(id, callLog(a.optInt("limit", 10), a.optString("type")))); break;
+                case "sms": need(id, new String[]{"sms"}, () -> reply(id, sms(a.optInt("limit", 10), a.optString("q"), a.optLong("since", 0)))); break;
+                case "smsSend": need(id, new String[]{"smssend"}, () -> {
+                    try {
+                        SmsManager sm = Build.VERSION.SDK_INT >= 31 ? act.getSystemService(SmsManager.class) : SmsManager.getDefault();
+                        ArrayList<String> parts = sm.divideMessage(a.optString("text"));
+                        sm.sendMultipartTextMessage(a.optString("number"), null, parts, null, null);
+                        reply(id, "sent");
+                    } catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "alarm": main.post(() -> {
+                    try {
+                        Intent i = new Intent(AlarmClock.ACTION_SET_ALARM)
+                                .putExtra(AlarmClock.EXTRA_HOUR, a.optInt("hour"))
+                                .putExtra(AlarmClock.EXTRA_MINUTES, a.optInt("minute"))
+                                .putExtra(AlarmClock.EXTRA_MESSAGE, a.optString("label", "HUNTER"))
+                                .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        act.startActivity(i);
+                        reply(id, "alarm_set");
+                    } catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "timer": main.post(() -> {
+                    try {
+                        Intent i = new Intent(AlarmClock.ACTION_SET_TIMER)
+                                .putExtra(AlarmClock.EXTRA_LENGTH, a.optInt("seconds"))
+                                .putExtra(AlarmClock.EXTRA_MESSAGE, a.optString("label", "HUNTER"))
+                                .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        act.startActivity(i);
+                        reply(id, "timer_set");
+                    } catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "calAdd": need(id, new String[]{"calendar"}, () -> reply(id, calAdd(a))); break;
+                case "calList": need(id, new String[]{"calendar"}, () -> reply(id, calList(a.optLong("from"), a.optLong("to")))); break;
+                case "remind": need(id, new String[]{"notify"}, () -> {
+                    ReminderReceiver.schedule(act, a.optString("rid"), a.optLong("at"), a.optString("title", "HUNTER reminder"), a.optString("text"));
+                    reply(id, "scheduled");
+                }); break;
+                case "remindCancel": ReminderReceiver.cancel(act, a.optString("rid")); reply(id, "cancelled"); break;
+                case "notify": need(id, new String[]{"notify"}, () -> {
+                    ReminderReceiver.show(act, (int) (System.currentTimeMillis() % 100000), a.optString("title", "HUNTER"), a.optString("text"));
+                    reply(id, "shown");
+                }); break;
+                case "notifs": {
+                    if (!NotifListener.enabled(act)) { fail(id, "notif_access"); break; }
+                    reply(id, NotifListener.recent(a.optInt("limit", 15)));
+                    break;
+                }
+                case "notifAccess": main.post(() -> {
+                    try { act.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); reply(id, "opened"); }
+                    catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "torch": bg.execute(() -> {
+                    try {
+                        CameraManager cm = (CameraManager) act.getSystemService(Activity.CAMERA_SERVICE);
+                        boolean done = false;
+                        for (String cid : cm.getCameraIdList()) {
+                            Boolean f = cm.getCameraCharacteristics(cid).get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                            if (f != null && f) { cm.setTorchMode(cid, a.optBoolean("on", true)); done = true; break; }
+                        }
+                        if (done) reply(id, a.optBoolean("on", true) ? "on" : "off"); else fail(id, "no_flash");
+                    } catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "battery": reply(id, battery()); break;
+                case "location": need(id, new String[]{"location"}, () -> location(id)); break;
+                case "apps": bg.execute(() -> reply(id, apps())); break;
+                case "openApp": bg.execute(() -> openApp(id, a.optString("name"))); break;
+                case "openUrl": main.post(() -> {
+                    try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(a.optString("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); reply(id, "opened"); }
+                    catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "listen": need(id, new String[]{"mic"}, () -> main.post(() -> listen(id, a.optString("lang", "en-IN")))); break;
+                case "listenStop": main.post(() -> { if (rec != null) rec.stopListening(); reply(id, "stopped"); }); break;
+                case "listenCancel": main.post(() -> { if (rec != null) rec.cancel(); if (recId != null) fail(recId, "aborted"); recId = null; reply(id, "cancelled"); }); break;
+                case "speak": speak(id, a.optString("text"), a.optString("lang", "en-IN"), (float) a.optDouble("rate", 1.0)); break;
+                case "stopSpeak": if (tts != null) tts.stop(); reply(id, "stopped"); break;
+                case "save": bg.execute(() -> { try { reply(id, save(a).toString()); } catch (Exception e) { fail(id, e.getMessage()); } }); break;
+                case "share": bg.execute(() -> share(id, a)); break;
+                case "files": need(id, new String[]{"media"}, () -> reply(id, files(a.optString("q"), a.optInt("limit", 20)))); break;
+                case "openFile": main.post(() -> {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(a.optString("uri")), a.optString("mime", "*/*"))
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                        act.startActivity(i);
+                        reply(id, "opened");
+                    } catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "device": {
+                    JSONObject d = new JSONObject();
+                    d.put("model", Build.MANUFACTURER + " " + Build.MODEL);
+                    d.put("android", Build.VERSION.RELEASE);
+                    d.put("sdk", Build.VERSION.SDK_INT);
+                    d.put("app", act.getPackageManager().getPackageInfo(act.getPackageName(), 0).versionName);
+                    reply(id, d);
+                    break;
+                }
+                default: fail(id, "unknown_method " + method);
+            }
+        } catch (Exception e) {
+            fail(id, e.toString());
+        }
+    }
+
+    /* ---------------- implementations ---------------- */
+    private JSONObject status() {
+        JSONObject s = new JSONObject();
+        try {
+            for (String g : new String[]{"contacts", "call", "calllog", "sms", "smssend", "calendar", "location", "mic", "notify", "media"})
+                s.put(g, has(permsFor(g)));
+            s.put("notifAccess", NotifListener.enabled(act));
+            s.put("sdk", Build.VERSION.SDK_INT);
+        } catch (Exception ignored) { }
+        return s;
+    }
+
+    private JSONArray contacts(String q, int limit) {
+        JSONArray out = new JSONArray();
+        ContentResolver cr = act.getContentResolver();
+        String sel = q == null || q.isEmpty() ? null : ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?";
+        String[] args = sel == null ? null : new String[]{"%" + q + "%"};
+        try (Cursor c = cr.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER},
+                sel, args, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")) {
+            if (c != null) {
+                java.util.HashSet<String> seen = new java.util.HashSet<>();
+                while (c.moveToNext() && out.length() < limit) {
+                    String name = c.getString(0), num = c.getString(1);
+                    String key = name + "|" + (num == null ? "" : num.replaceAll("[^0-9+]", ""));
+                    if (seen.add(key)) {
+                        JSONObject o = new JSONObject();
+                        o.put("name", name);
+                        o.put("number", num);
+                        out.put(o);
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private JSONArray callLog(int limit, String type) {
+        JSONArray out = new JSONArray();
+        String sel = "missed".equals(type) ? CallLog.Calls.TYPE + "=" + CallLog.Calls.MISSED_TYPE : null;
+        try (Cursor c = act.getContentResolver().query(CallLog.Calls.CONTENT_URI,
+                new String[]{CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION},
+                sel, null, CallLog.Calls.DATE + " DESC")) {
+            if (c != null) while (c.moveToNext() && out.length() < limit) {
+                JSONObject o = new JSONObject();
+                o.put("number", c.getString(0));
+                o.put("name", c.getString(1));
+                int t = c.getInt(2);
+                o.put("type", t == CallLog.Calls.INCOMING_TYPE ? "incoming" : t == CallLog.Calls.OUTGOING_TYPE ? "outgoing" : t == CallLog.Calls.MISSED_TYPE ? "missed" : "other");
+                o.put("date", c.getLong(3));
+                o.put("duration", c.getLong(4));
+                out.put(o);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private JSONArray sms(int limit, String q, long since) {
+        JSONArray out = new JSONArray();
+        List<String> conds = new ArrayList<>();
+        List<String> args = new ArrayList<>();
+        if (q != null && !q.isEmpty()) { conds.add("body LIKE ?"); args.add("%" + q + "%"); }
+        if (since > 0) { conds.add("date >= ?"); args.add(String.valueOf(since)); }
+        String sel = conds.isEmpty() ? null : String.join(" AND ", conds);
+        try (Cursor c = act.getContentResolver().query(Uri.parse("content://sms/inbox"),
+                new String[]{"address", "body", "date", "read"}, sel, args.isEmpty() ? null : args.toArray(new String[0]), "date DESC")) {
+            if (c != null) while (c.moveToNext() && out.length() < limit) {
+                JSONObject o = new JSONObject();
+                o.put("from", c.getString(0));
+                o.put("body", c.getString(1));
+                o.put("date", c.getLong(2));
+                o.put("read", c.getInt(3) == 1);
+                out.put(o);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private Object calAdd(JSONObject a) {
+        try {
+            long calId = -1;
+            try (Cursor c = act.getContentResolver().query(CalendarContract.Calendars.CONTENT_URI,
+                    new String[]{CalendarContract.Calendars._ID, CalendarContract.Calendars.IS_PRIMARY},
+                    CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL + ">=" + CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR + " AND " + CalendarContract.Calendars.VISIBLE + "=1",
+                    null, null)) {
+                if (c != null) while (c.moveToNext()) {
+                    if (calId == -1) calId = c.getLong(0);
+                    if (c.getInt(1) == 1) { calId = c.getLong(0); break; }
+                }
+            }
+            if (calId == -1) return "no_calendar";
+            long start = a.optLong("start");
+            long end = a.optLong("end", start + 60L * 60 * 1000);
+            ContentValues v = new ContentValues();
+            v.put(CalendarContract.Events.CALENDAR_ID, calId);
+            v.put(CalendarContract.Events.TITLE, a.optString("title", "Event"));
+            v.put(CalendarContract.Events.DESCRIPTION, a.optString("desc", "Added by HUNTER"));
+            v.put(CalendarContract.Events.DTSTART, start);
+            v.put(CalendarContract.Events.DTEND, end);
+            v.put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().getID());
+            Uri u = act.getContentResolver().insert(CalendarContract.Events.CONTENT_URI, v);
+            if (u != null) {
+                ContentValues r = new ContentValues();
+                r.put(CalendarContract.Reminders.EVENT_ID, ContentUris.parseId(u));
+                r.put(CalendarContract.Reminders.MINUTES, a.optInt("remindMin", 15));
+                r.put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT);
+                act.getContentResolver().insert(CalendarContract.Reminders.CONTENT_URI, r);
+                return "added";
+            }
+            return "failed";
+        } catch (Exception e) { return "error: " + e.getMessage(); }
+    }
+
+    private JSONArray calList(long from, long to) {
+        JSONArray out = new JSONArray();
+        if (from <= 0) from = System.currentTimeMillis();
+        if (to <= from) to = from + 24L * 60 * 60 * 1000;
+        Uri.Builder b = CalendarContract.Instances.CONTENT_URI.buildUpon();
+        ContentUris.appendId(b, from);
+        ContentUris.appendId(b, to);
+        try (Cursor c = act.getContentResolver().query(b.build(),
+                new String[]{CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION},
+                null, null, CalendarContract.Instances.BEGIN + " ASC")) {
+            if (c != null) while (c.moveToNext() && out.length() < 50) {
+                JSONObject o = new JSONObject();
+                o.put("title", c.getString(0));
+                o.put("begin", c.getLong(1));
+                o.put("end", c.getLong(2));
+                o.put("allDay", c.getInt(3) == 1);
+                o.put("where", c.getString(4));
+                out.put(o);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private JSONObject battery() {
+        JSONObject o = new JSONObject();
+        try {
+            Intent b = act.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            int level = b == null ? -1 : b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int scale = b == null ? 100 : b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+            int st = b == null ? -1 : b.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            int temp = b == null ? 0 : b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0);
+            o.put("percent", level < 0 ? -1 : Math.round(level * 100f / scale));
+            o.put("charging", st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL);
+            o.put("tempC", temp / 10.0);
+        } catch (Exception ignored) { }
+        return o;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void location(String id) {
+        try {
+            LocationManager lm = (LocationManager) act.getSystemService(Activity.LOCATION_SERVICE);
+            Location best = null;
+            for (String p : lm.getProviders(true)) {
+                Location l = lm.getLastKnownLocation(p);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            }
+            if (best == null || System.currentTimeMillis() - best.getTime() > 10 * 60 * 1000) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    String prov = lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
+                    final Location fallback = best;
+                    lm.getCurrentLocation(prov, null, bg, l -> sendLocation(id, l != null ? l : fallback));
+                    return;
+                }
+            }
+            sendLocation(id, best);
+        } catch (Exception e) { fail(id, e.getMessage()); }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void sendLocation(String id, Location l) {
+        if (l == null) { fail(id, "no_location (turn on Location)"); return; }
+        try {
+            JSONObject o = new JSONObject();
+            o.put("lat", l.getLatitude());
+            o.put("lon", l.getLongitude());
+            o.put("accuracy", l.getAccuracy());
+            try {
+                if (Geocoder.isPresent()) {
+                    List<Address> ad = new Geocoder(act, Locale.getDefault()).getFromLocation(l.getLatitude(), l.getLongitude(), 1);
+                    if (ad != null && !ad.isEmpty()) o.put("address", ad.get(0).getAddressLine(0));
+                }
+            } catch (Exception ignored) { }
+            reply(id, o);
+        } catch (Exception e) { fail(id, e.getMessage()); }
+    }
+
+    private JSONArray apps() {
+        JSONArray out = new JSONArray();
+        PackageManager pm = act.getPackageManager();
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (ResolveInfo r : pm.queryIntentActivities(i, 0)) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("label", r.loadLabel(pm).toString());
+                o.put("pkg", r.activityInfo.packageName);
+                out.put(o);
+            } catch (Exception ignored) { }
+        }
+        return out;
+    }
+
+    private void openApp(String id, String name) {
+        try {
+            PackageManager pm = act.getPackageManager();
+            String want = name.toLowerCase(Locale.ROOT).trim();
+            String bestPkg = null; int bestScore = 0;
+            Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (ResolveInfo r : pm.queryIntentActivities(i, 0)) {
+                String label = r.loadLabel(pm).toString().toLowerCase(Locale.ROOT);
+                String pkg = r.activityInfo.packageName.toLowerCase(Locale.ROOT);
+                int score = label.equals(want) ? 3 : label.startsWith(want) ? 2 : (label.contains(want) || pkg.contains(want.replace(" ", ""))) ? 1 : 0;
+                if (score > bestScore) { bestScore = score; bestPkg = r.activityInfo.packageName; }
+            }
+            if (bestPkg == null) { fail(id, "app_not_found"); return; }
+            final Intent launch = pm.getLaunchIntentForPackage(bestPkg);
+            final String label = pm.getApplicationLabel(pm.getApplicationInfo(bestPkg, 0)).toString();
+            main.post(() -> {
+                try { act.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); reply(id, label); }
+                catch (Exception e) { fail(id, e.getMessage()); }
+            });
+        } catch (Exception e) { fail(id, e.getMessage()); }
+    }
+
+    private void listen(String id, String lang) {
+        try {
+            if (!SpeechRecognizer.isRecognitionAvailable(act)) { fail(id, "no_recognizer"); return; }
+            if (rec != null) { rec.destroy(); rec = null; }
+            if (recId != null) fail(recId, "aborted");
+            recId = id;
+            rec = SpeechRecognizer.createSpeechRecognizer(act);
+            rec.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle params) { event("listen", "ready"); }
+                @Override public void onBeginningOfSpeech() { }
+                @Override public void onRmsChanged(float rmsdB) { }
+                @Override public void onBufferReceived(byte[] buffer) { }
+                @Override public void onEndOfSpeech() { }
+                @Override public void onError(int error) {
+                    String e = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ? "no-speech"
+                            : error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ? "not-allowed" : "error-" + error;
+                    if (recId != null) fail(recId, e);
+                    recId = null;
+                }
+                @Override public void onResults(Bundle results) {
+                    ArrayList<String> r = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (recId != null) reply(recId, r != null && !r.isEmpty() ? r.get(0) : "");
+                    recId = null;
+                }
+                @Override public void onPartialResults(Bundle partial) {
+                    ArrayList<String> r = partial.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (r != null && !r.isEmpty()) event("partial", r.get(0));
+                }
+                @Override public void onEvent(int eventType, Bundle params) { }
+            });
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            rec.startListening(i);
+        } catch (Exception e) { fail(id, e.getMessage()); recId = null; }
+    }
+
+    private void speak(String id, String text, String lang, float rate) {
+        if (tts == null || !ttsReady) { fail(id, "tts_not_ready"); return; }
+        try {
+            Locale loc = Locale.forLanguageTag(lang);
+            int r = tts.isLanguageAvailable(loc);
+            tts.setLanguage(r >= TextToSpeech.LANG_AVAILABLE ? loc : new Locale("en", "IN"));
+            tts.setSpeechRate(rate <= 0 ? 1f : rate);
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String u) { }
+                @Override public void onDone(String u) { reply(u, "done"); }
+                @Override public void onError(String u) { fail(u, "tts_error"); }
+            });
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
+        } catch (Exception e) { fail(id, e.getMessage()); }
+    }
+
+    /** Saves base64 data to Downloads/HUNTER (or Pictures/HUNTER for images). Returns the content URI. */
+    private Uri save(JSONObject a) throws Exception {
+        String name = a.optString("name", "hunter-file");
+        String mime = a.optString("mime", "application/octet-stream");
+        byte[] bytes = Base64.decode(a.optString("b64"), Base64.DEFAULT);
+        if (Build.VERSION.SDK_INT >= 29) {
+            boolean img = mime.startsWith("image/");
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, (img ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS) + "/HUNTER");
+            Uri col = img ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            Uri u = act.getContentResolver().insert(col, v);
+            if (u == null) throw new Exception("save_failed");
+            try (OutputStream os = act.getContentResolver().openOutputStream(u)) {
+                if (os == null) throw new Exception("save_failed");
+                os.write(bytes);
+            }
+            return u;
+        } else {
+            File dir = new File(act.getExternalFilesDir(null), "HUNTER");
+            if (!dir.exists() && !dir.mkdirs()) throw new Exception("save_failed");
+            File f = new File(dir, name);
+            try (FileOutputStream os = new FileOutputStream(f)) { os.write(bytes); }
+            return Uri.fromFile(f);
+        }
+    }
+
+    private void share(String id, JSONObject a) {
+        try {
+            final Intent send = new Intent(Intent.ACTION_SEND);
+            if (a.has("b64")) {
+                Uri u = save(a);
+                send.setType(a.optString("mime", "*/*"));
+                send.putExtra(Intent.EXTRA_STREAM, u);
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } else {
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, a.optString("text"));
+            }
+            main.post(() -> {
+                try { act.startActivity(Intent.createChooser(send, "Share via")); reply(id, "shared"); }
+                catch (Exception e) { fail(id, e.getMessage()); }
+            });
+        } catch (Exception e) { fail(id, e.getMessage()); }
+    }
+
+    private JSONArray files(String q, int limit) {
+        JSONArray out = new JSONArray();
+        Uri col = MediaStore.Files.getContentUri("external");
+        String sel = q == null || q.isEmpty() ? null : MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?";
+        String[] args = sel == null ? null : new String[]{"%" + q + "%"};
+        try (Cursor c = act.getContentResolver().query(col,
+                new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.MIME_TYPE},
+                sel, args, MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+            if (c != null) while (c.moveToNext() && out.length() < limit) {
+                JSONObject o = new JSONObject();
+                o.put("name", c.getString(1));
+                o.put("size", c.getLong(2));
+                o.put("date", c.getLong(3) * 1000);
+                o.put("mime", c.getString(4));
+                o.put("uri", ContentUris.withAppendedId(col, c.getLong(0)).toString());
+                out.put(o);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    void destroy() {
+        try { if (tts != null) tts.shutdown(); } catch (Exception ignored) { }
+        try { if (rec != null) rec.destroy(); } catch (Exception ignored) { }
+        bg.shutdownNow();
+    }
+}
