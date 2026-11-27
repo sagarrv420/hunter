@@ -48,7 +48,7 @@ nav button.active{color:var(--accent)}
 .msg pre code{background:none;padding:0}
 .composer{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);background:var(--panel)}
 .composer textarea{flex:1;resize:none;max-height:120px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit}
-.iconbtn{width:44px;height:44px;flex:0 0 44px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--text);display:grid;place-items:center}
+.iconbtn{width:40px;height:44px;flex:0 0 40px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--text);display:grid;place-items:center}
 .iconbtn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;color:#04111a}
 .iconbtn.live{background:var(--bad);border:0}
 .iconbtn svg{width:20px;height:20px}
@@ -108,6 +108,9 @@ input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid 
   <section class="view active" id="chatView">
     <div id="msgs"></div>
     <div class="composer">
+      <button class="iconbtn" id="attachBtn" title="Attach photo, PDF or Excel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></svg>
+      </button>
       <button class="iconbtn" id="dictBtn" title="Dictate">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>
       </button>
@@ -139,6 +142,9 @@ input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid 
     </div>
   </section>
 
+  <!-- TOOLS (built by tools.js) -->
+  <section class="view" id="toolsView"></section>
+
   <!-- DASHBOARD -->
   <section class="view" id="dashView">
     <div class="grid">
@@ -151,7 +157,8 @@ input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid 
       <div class="card full"><h3>Replies · last 7 days</h3><div id="dWeek"></div></div>
       <div class="card full"><h3>Coming next</h3>
         <ul class="road">
-          <li><b>Step 2 ✓</b> — AnythingLLM workspace link (set it up in Settings)</li>
+          <li><b>Step 2 ✓</b> — AnythingLLM workspace link</li>
+          <li><b>Step 3 ✓</b> — Tools: images, work tools, tasks, memory, files</li>
           <li><b>Step 3</b> — Online Spends dashboard from Gmail</li>
           <li><b>Step 4</b> — actions: reminders, notes, work tools (Excel / Power BI)</li>
           <li><b>Step 5</b> — optional real APK in the Play-style installer</li>
@@ -246,13 +253,14 @@ input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid 
       </div>
       <input type="file" id="sFile" accept="application/json" hidden>
     </div>
-    <div class="sub" style="text-align:center;margin:16px 0">HUNTER mobile · v0.2 (Step 2)</div>
+    <div class="sub" style="text-align:center;margin:16px 0">HUNTER mobile · v0.3</div>
   </section>
 </main>
 
 <nav>
   <button class="active" data-v="chatView"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat</button>
   <button data-v="voiceView"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>Voice</button>
+  <button data-v="toolsView"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>Tools</button>
   <button data-v="dashView"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</button>
   <button data-v="setView"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
 </nav>
@@ -356,7 +364,7 @@ async function streamOpenAI(p, messages, onTok, signal){
 }
 async function streamGemini(messages, onTok, signal){
   const sys = messages.find(m=>m.role==="system");
-  const contents = messages.filter(m=>m.role!=="system").map(m=>({ role: m.role==="assistant"?"model":"user", parts:[{text:m.content}] }));
+  const contents = messages.filter(m=>m.role!=="system").map(m=>({ role: m.role==="assistant"?"model":"user", parts:[{text:m.content}].concat((m.images||[]).map(i=>({ inline_data:{ mime_type:i.mime, data:i.data } }))) }));
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(S.gemini.model)+":streamGenerateContent?alt=sse";
   const res = await fetch(url, { method:"POST", signal,
     headers:{ "Content-Type":"application/json", "x-goog-api-key": S.gemini.key },
@@ -414,7 +422,8 @@ function systemPrompt(voice){
     "He often mixes English, Hindi, Telugu and Kannada. Understand all of it and reply in clear English unless he asks for another language.",
     "Be practical, direct and accurate. Say so when you are unsure.",
     voice ? "This reply will be spoken aloud: keep it short (1-4 sentences), no markdown, no lists, no code." : "Use short paragraphs; use code blocks only for code.",
-    "Current date and time: " + new Date().toString()
+    "Current date and time: " + new Date().toString(),
+    (typeof extraSystem === "function" ? extraSystem() : "")
   ].join(" ");
 }
 
@@ -429,7 +438,14 @@ async function ask(text, opts = {}){
   const history = [{ role:"system", content:sys }].concat(
     chat.filter(m=>m.role==="user"||m.role==="assistant").slice(-20).map(m=>({ role:m.role, content:stripThink(m.content) })));
 
+  const lastU = history[history.length-1];
+  if (opts.aiText) lastU.content = opts.aiText;
+  if (opts.images && opts.images.length) lastU.images = opts.images;
   let order = S.mode === "auto" ? S.order.filter(p => PROV[p] && PROV[p].ready()) : [S.mode];
+  if (lastU.images){
+    order = PROV.gemini.ready() ? ["gemini"] : [];
+    if (!order.length){ note("Photo questions need the Gemini key (Settings → Gemini)."); done(); return null; }
+  }
   if (!order.length){ note("No AI is set up yet. Open Settings and add at least one provider."); done(); return null; }
 
   const msg = { role:"assistant", content:"", t:Date.now() };
@@ -497,17 +513,25 @@ function paintMsg(el, m, streaming){
   const who = m.provider ? PROV[m.provider].name : "";
   const meta = streaming ? (who ? '<div class="meta">'+esc(who)+' · typing…</div>' : "")
     : '<div class="meta">'+esc(who)+(m.ms?' · '+(m.ms/1000).toFixed(1)+'s':'')+
-      ' <button data-copy>copy</button> <button data-say>speak</button></div>';
+      ' <button data-copy>copy</button> <button data-say>speak</button> <button data-note>save note</button></div>';
   el.innerHTML = body + meta;
   const c = el.querySelector("[data-copy]"); if (c) c.onclick = () => { navigator.clipboard.writeText(stripThink(m.content)); toast("Copied"); };
   const s = el.querySelector("[data-say]"); if (s) s.onclick = () => speak(m.content);
+  const n = el.querySelector("[data-note]"); if (n) n.onclick = () => { if (window.saveNote) window.saveNote(stripThink(m.content)); };
   const box = $("#msgs"); box.scrollTop = box.scrollHeight;
 }
 const input = $("#input");
 input.addEventListener("input", () => { input.style.height="auto"; input.style.height=Math.min(input.scrollHeight,120)+"px"; });
 input.addEventListener("keydown", e => { if (e.key==="Enter" && !e.shiftKey && !matchMedia("(pointer:coarse)").matches){ e.preventDefault(); send(); } });
 $("#sendBtn").onclick = send;
-function send(){ const t = input.value; if (!t.trim()) return; input.value=""; input.style.height="auto"; ask(t); }
+async function send(){
+  const t = input.value; const att = window.peekAttachment ? window.peekAttachment() : null;
+  if (!t.trim() && !att) return;
+  input.value=""; input.style.height="auto";
+  if (!att && window.hunterIntercept && await window.hunterIntercept(t)) return;
+  if (att){ window.clearAttachment(); return ask((att.label+" "+t).trim(), { aiText: att.aiText ? att.aiText(t) : undefined, images: att.images }); }
+  ask(t);
+}
 
 /* ============ voice ============ */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -560,6 +584,7 @@ async function voiceLoop(){
     if (!heard){ orbState("", "Didn't catch that. Tap to try again."); voiceOn = false; return; }
     $("#vHeard").textContent = heard;
     orbState("thinking", "Thinking…"); $("#vReply").textContent = "";
+    if (window.hunterIntercept && await window.hunterIntercept(heard, true)){ if (!S.voiceLoop){ voiceOn=false; orbState("", "Done. Tap to talk again."); return; } continue; }
     const reply = await ask(heard, { voice:true });
     if (!voiceOn) return;
     if (!reply){ orbState("", "No AI answered. Check Dashboard."); voiceOn = false; return; }
@@ -695,5 +720,6 @@ if (window.__setupDone) setTimeout(()=>toast(window.__setupDone==="error" ? "Set
 setInterval(pingLaptop, 60000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
+<script src="tools.js"></script>
 </body>
 </html>

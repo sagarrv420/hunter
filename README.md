@@ -68,3 +68,10 @@ Upload the changed files to the same GitHub repo. The phone picks up the new ver
 | Mic does nothing | Use Chrome, allow microphone permission, and make sure you opened the https:// link |
 | Voice sounds robotic or wrong in Telugu/Kannada | Your phone may not have that TTS voice. Go to Android Settings → Text-to-speech → Google → install voice data |
 | `429` error on a provider | You've hit that provider's free limit for now. Auto mode moves to the next one |
+
+## v0.3 — Tools tab
+- **Image Studio**: create images & logos (free, Pollinations), edit photos (filters, crop for Reels/Posts, rotate, text, AI trending captions + hashtags), grab and auto-pick the best shots from your own videos.
+- **Work tools**: chat modes for Excel VBA macros, Power BI DAX and Power Query; one-click data prep for Excel/CSV (runs on the phone) with a cleaned file + column profile.
+- **Tasks**: "remind me to … tomorrow 6pm" in chat or voice; phone notifications via the free ntfy app.
+- **Memory & Notes**: "remember …" facts HUNTER uses in every chat; notes with search; "save note" under any reply.
+- **Attachments**: 📎 in chat for camera/gallery photos (needs Gemini), PDF, Excel/CSV and text files.
