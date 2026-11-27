@@ -280,6 +280,16 @@ const ALLP = ["anythingllm","ollama","groq","gemini","openrouter"];
 for (const p of ALLP) S[p] = Object.assign({}, DEFAULTS[p], S[p] || {});
 if (!S.order.includes("anythingllm")){ S.order.unshift("anythingllm"); LS.set("hunter.settings", S); }
 const saveS = () => LS.set("hunter.settings", S);
+/* one-tap setup: #setup=<base64 JSON> (the hash never leaves the phone) */
+(function importFromHash(){
+  const m = location.hash.match(/^#setup=(.+)$/); if (!m) return;
+  try{
+    const j = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
+    for (const k of Object.keys(j)){ if (S[k] && typeof S[k] === "object" && !Array.isArray(S[k])) Object.assign(S[k], j[k]); else S[k] = j[k]; }
+    saveS(); window.__setupDone = Object.keys(j).join(", ");
+  }catch(e){ window.__setupDone = "error"; }
+  history.replaceState(null, "", location.pathname);
+})();
 
 let chat = LS.get("hunter.chat", []);           // {role, content, provider?, ms?, t}
 const saveChat = () => LS.set("hunter.chat", chat.slice(-200));
@@ -681,6 +691,7 @@ $$("nav button").forEach(b => b.onclick = () => {
 });
 $("#modeChip").onclick = () => $('nav button[data-v="setView"]').click();
 bindSettings(); renderChat(); refreshDash(); pingLaptop();
+if (window.__setupDone) setTimeout(()=>toast(window.__setupDone==="error" ? "Setup link was invalid" : "Setup imported ✓ ("+window.__setupDone+")"), 400);
 setInterval(pingLaptop, 60000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
