@@ -182,7 +182,7 @@ input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid 
       <label>API key — AnythingLLM → Settings → Developer API</label>
       <input data-k="key" type="password" placeholder="XXXXXXX-XXXXXXX-…">
       <label>Workspace</label>
-      <input data-k="model" list="anythingllm-models" placeholder="hunter-test"><datalist id="anythingllm-models"></datalist>
+      <input data-k="model" list="anythingllm-models" placeholder="hunter-lab"><datalist id="anythingllm-models"></datalist>
       <div class="inline"><button class="btn" data-act="test">Test</button><button class="btn" data-act="models">Fetch workspaces</button></div>
       <div class="hint">Uses your documents and memory in that workspace. Only works while the laptop is on.</div>
       <div class="res"></div>
@@ -268,7 +268,7 @@ const LS = {
 const DEFAULTS = {
   mode: "auto",
   order: ["anythingllm","ollama","groq","gemini","openrouter"],
-  anythingllm: { url: "", key: "", model: "hunter-test" },
+  anythingllm: { url: "", key: "", model: "hunter-lab" },
   ollama: { url: "", model: "qwen3:4b" },
   groq: { key: "", model: "openai/gpt-oss-120b" },
   gemini: { key: "", model: "gemini-3.8-flash" },
