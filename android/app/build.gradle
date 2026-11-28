@@ -3,6 +3,7 @@ plugins {
 }
 
 def ksPath = System.getenv("KS_PATH")
+// Signed with the permanent HUNTER key (KS_PASS secret) from build 2 onwards
 def runNo = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 
 android {
