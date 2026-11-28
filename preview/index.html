@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#081425">
+<title>HUNTER</title>
+<link rel="manifest" href="../manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=B612:wght@400;700&display=swap" rel="stylesheet">
+<link rel="icon" href="../icon-192.png">
+<link rel="apple-touch-icon" href="../icon-192.png">
+<style>
+:root{
+  --bg:#081425; --panel:#0E2138; --panel2:#14304F; --line:#23436B;
+  --text:#E6F0FF; --muted:#86A0C3;
+  --cyan:#3CCBFF; --magenta:#FF5BD8; --green:#46E08A; --amber:#FFB238; --red:#FF5C6C;
+  --accent:var(--cyan); --accent2:var(--magenta); --ok:var(--green); --warn:var(--amber); --bad:var(--red);
+  --r:14px; --hud:"B612",ui-sans-serif,system-ui,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font:16px/1.5 "Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;flex-direction:column;height:100dvh}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--magenta);outline-offset:2px}
+
+/* header */
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top));background:var(--bg)}
+.logo{font-family:var(--hud);font-weight:700;font-size:20px;letter-spacing:.06em;color:var(--text)}
+.logo b{color:var(--cyan)}
+.chip{margin-left:auto;font-family:var(--hud);font-size:12px;padding:5px 10px;border-radius:8px;background:var(--panel);border:1px solid var(--line);color:var(--text);display:flex;align-items:center;gap:7px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.dot.ok{background:var(--green);box-shadow:0 0 6px var(--green)} .dot.bad{background:var(--red)} .dot.warn{background:var(--amber)}
+.gear{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center}
+.gear svg{width:20px;height:20px}
+
+main{flex:1;overflow:hidden;position:relative}
+section.view{position:absolute;inset:0;overflow-y:auto;display:none;padding:12px 14px 20px}
+section.view.active{display:block;animation:viewIn .18s ease-out}
+@keyframes viewIn{from{opacity:.4;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* bottom nav with centre mic */
+nav{display:flex;align-items:flex-end;background:var(--panel);border-top:1px solid var(--line);padding:0 6px env(safe-area-inset-bottom);position:relative}
+nav button{flex:1;background:none;border:0;color:var(--muted);padding:9px 0 8px;font-size:11px;font-family:var(--hud);display:flex;flex-direction:column;align-items:center;gap:3px;position:relative}
+nav button svg{width:22px;height:22px}
+nav button.active{color:var(--text)}
+nav button.active::before{content:"";position:absolute;top:0;left:28%;right:28%;height:3px;border-radius:0 0 3px 3px;background:var(--magenta);box-shadow:0 0 8px var(--magenta)}
+nav button.hide{display:none}
+nav .fabwrap{flex:0 0 76px;display:flex;justify-content:center}
+#fab{width:62px;height:62px;margin-top:-26px;margin-bottom:8px;border-radius:50%;border:2px solid var(--cyan);background:radial-gradient(circle at 50% 40%,#16406A,#0A1E35);color:var(--cyan);display:grid;place-items:center;box-shadow:0 0 0 6px var(--bg),0 0 18px #3ccbff55}
+#fab svg{width:26px;height:26px}
+#fab.live{border-color:var(--magenta);color:var(--magenta);box-shadow:0 0 0 6px var(--bg),0 0 22px #ff5bd877}
+
+/* chat */
+#chatView{display:none;flex-direction:column;padding:0}
+#chatView.active{display:flex}
+#msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;padding:10px 13px;border-radius:12px;word-wrap:break-word;animation:msgIn .16s ease-out}
+@keyframes msgIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.msg.user{align-self:flex-end;background:#1A2E52;border:1px solid #3B4F86;border-bottom-right-radius:4px}
+.msg.assistant{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--cyan);border-bottom-left-radius:4px}
+.msg.note{align-self:center;background:none;color:var(--amber);font-size:13px;padding:2px 6px;text-align:center}
+.meta{font-size:11px;color:var(--muted);margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-family:var(--hud)}
+.meta button{background:none;border:0;color:var(--cyan);font-size:11px;padding:0}
+.msg pre{background:#06101E;border:1px solid var(--line);padding:10px;border-radius:8px;overflow-x:auto;font-size:13px}
+.msg code{font-family:ui-monospace,Consolas,monospace;font-size:13px;background:#06101E;padding:1px 4px;border-radius:4px}
+.msg pre code{background:none;padding:0}
+.typing{display:inline-flex;gap:3px;align-items:flex-end;height:16px}
+.typing i{width:4px;border-radius:2px;background:var(--cyan);animation:eq 0.9s infinite ease-in-out}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes eq{0%,100%{height:4px}50%{height:16px}}
+.suggest{display:flex;gap:8px;overflow-x:auto;padding:8px 10px 0;scrollbar-width:none}
+.suggest::-webkit-scrollbar{display:none}
+.suggest button{flex:0 0 auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:6px 12px;font-size:13px;color:var(--text)}
+.composer{display:flex;gap:8px;padding:10px;background:var(--bg);align-items:flex-end}
+.composer textarea{flex:1;resize:none;max-height:120px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:11px 13px;font:inherit}
+.composer textarea:focus{border-color:var(--cyan);outline:none}
+.iconbtn{width:44px;height:44px;flex:0 0 44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);display:grid;place-items:center}
+.iconbtn.primary{background:var(--cyan);border:0;color:#03203A}
+.iconbtn.live{background:var(--magenta);border:0;color:#2A0623}
+.iconbtn svg{width:20px;height:20px}
+.empty{margin:auto;text-align:center;color:var(--muted);padding:30px}
+.empty b{color:var(--text);font:700 18px var(--hud);display:block;margin-bottom:6px}
+
+/* voice */
+.voicewrap{display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:6px;text-align:center}
+#orb{width:min(78vw,300px);height:min(78vw,300px);border-radius:50%;border:0;background:none;padding:0;position:relative}
+#orb canvas{width:100%;height:100%;display:block}
+#vState{color:var(--muted);min-height:22px;font-family:var(--hud);font-size:14px}
+#vHeard,#vReply{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px;min-height:48px;text-align:left}
+#vReply{border-left:3px solid var(--cyan)}
+#vHeard:empty::before{content:"What you say appears here";color:var(--muted)}
+#vReply:empty::before{content:"HUNTER's reply appears here";color:var(--muted)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
+
+/* panels */
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.card h3{margin:0 0 10px;font:700 13px var(--hud);color:var(--muted)}
+.big{font:700 28px var(--hud)}
+.sub{font-size:13px;color:var(--muted)}
+.full{grid-column:1/-1}
+.plist .p{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.plist .p:first-child{border-top:0}.plist .p .n{flex:1}.plist b{font-family:var(--hud)}
+.bar{height:8px;border-radius:4px;background:var(--panel2);overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--cyan)}
+ul.road{margin:0;padding-left:18px;color:var(--muted)} ul.road li{margin:4px 0} ul.road b{color:var(--text)}
+label{display:block;font-size:13px;color:var(--muted);margin:12px 0 5px}
+input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px;font:inherit}
+input:focus,select:focus,textarea:focus{border-color:var(--cyan);outline:none}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:14px}
+.btn.primary{background:var(--cyan);color:#03203A;border:0;font-weight:700}
+.btn.danger{color:var(--red)}
+.btn:active,.iconbtn:active,.chipb:active,.tile:active,.qa:active{transform:scale(.97)}
+.inline{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
+.toggle input{width:auto;transform:scale(1.3);accent-color:var(--magenta)}
+input[type=range]{accent-color:var(--cyan);padding:0}
+.hint{font-size:13px;color:var(--muted);margin-top:8px}
+.res{font-size:13px;margin-top:8px;min-height:16px}
+#toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--cyan);padding:9px 16px;border-radius:10px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:40}
+#toast.show{opacity:1}
+
+/* home */
+.hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:4px 0 6px}
+#homeScope{width:min(62vw,230px);height:min(62vw,230px);border:0;background:none;padding:0;border-radius:50%}
+#homeScope canvas{width:100%;height:100%;display:block}
+.greet{font:700 24px var(--hud);margin:10px 0 2px}
+.status{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+.status span{display:flex;align-items:center;gap:6px;font:12px var(--hud);background:var(--panel);border:1px solid var(--line);padding:5px 10px;border-radius:8px}
+.qgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.qa{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12.5px;color:var(--text);text-align:center}
+.qa svg{width:24px;height:24px;color:var(--cyan)}
+.section-title{font:700 14px var(--hud);color:var(--muted);margin:18px 2px 8px}
+.upnext .it{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.upnext .it:first-child{border-top:0}
+.upnext .when{font:12px var(--hud);color:var(--amber);min-width:74px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">HUNT<b>E</b>R</span>
+  <span class="chip" id="modeChip"><span class="dot" id="laptopDot"></span><span id="modeText">Auto</span></span>
+  <button class="gear" id="gearBtn" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
+</header>
+
+<main>
+  <!-- CHAT -->
+  <section class="view active" id="homeView"></section>
+
+  <section class="view" id="chatView">
+    <div id="msgs"></div>
+    <div class="suggest" id="suggest"></div>
+    <div class="composer">
+      <button class="iconbtn" id="attachBtn" title="Attach photo, PDF or Excel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></svg>
+      </button>
+      <button class="iconbtn" id="dictBtn" title="Dictate">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>
+      </button>
+      <textarea id="input" rows="1" placeholder="Message HUNTER…"></textarea>
+      <button class="iconbtn primary" id="sendBtn" title="Send">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 12l16-8-6 16-2-7-8-1z"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <!-- VOICE -->
+  <section class="view" id="voiceView">
+    <div class="voicewrap">
+      <button id="orb"><canvas id="orbCanvas"></canvas></button>
+      <div id="vState">Tap the orb and speak</div>
+      <div class="row">
+        <select id="vLang" style="width:auto">
+          <option value="en-IN">English (India)</option>
+          <option value="hi-IN">Hindi</option>
+          <option value="te-IN">Telugu</option>
+          <option value="kn-IN">Kannada</option>
+          <option value="en-US">English (US)</option>
+        </select>
+        <label class="toggle" style="margin:0"><span>Conversation mode</span><input type="checkbox" id="vLoop"></label>
+      </div>
+      <div id="vHeard"></div>
+      <div id="vReply"></div>
+      <div class="sub">Conversation mode keeps listening after each reply. Tap the orb to stop.</div>
+    </div>
+  </section>
+
+  <!-- TOOLS (built by tools.js) -->
+  <section class="view" id="toolsView"></section>
+
+  <!-- DASHBOARD -->
+  <section class="view" id="dashView">
+    <div class="grid">
+      <div class="card"><h3>Laptop brain</h3><div class="big" id="dLaptop">—</div><div class="sub" id="dLaptopSub">Ollama via Tailscale</div></div>
+      <div class="card"><h3>Today</h3><div class="big" id="dToday">0</div><div class="sub" id="dTodaySub">replies</div></div>
+      <div class="card"><h3>Mode</h3><div class="big" id="dMode" style="font-size:20px">Auto</div><div class="sub" id="dModeSub"></div></div>
+      <div class="card"><h3>Fallbacks today</h3><div class="big" id="dFall">0</div><div class="sub">times a provider failed</div></div>
+      <div class="card full"><h3>AI providers</h3><div class="plist" id="dProv"></div>
+        <div class="inline"><button class="btn" id="dRefresh">Check all now</button></div></div>
+      <div class="card full"><h3>Replies · last 7 days</h3><div id="dWeek"></div></div>
+      <div class="card full"><h3>Coming next</h3>
+        <ul class="road">
+          <li><b>Step 2 ✓</b> — AnythingLLM workspace link</li>
+          <li><b>Step 3 ✓</b> — Tools: images, work tools, tasks, memory, files</li>
+          <li><b>Step 3</b> — Online Spends dashboard from Gmail</li>
+          <li><b>Step 4</b> — actions: reminders, notes, work tools (Excel / Power BI)</li>
+          <li><b>Step 5</b> — optional real APK in the Play-style installer</li>
+        </ul></div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="view" id="setView">
+    <div class="card">
+      <h3>Brain mode</h3>
+      <select id="sMode">
+        <option value="auto">Auto — laptop first, then free cloud</option>
+        <option value="anythingllm">Laptop · AnythingLLM workspace</option>
+        <option value="ollama">Laptop only (Ollama)</option>
+        <option value="groq">Groq only</option>
+        <option value="gemini">Gemini only</option>
+        <option value="openrouter">OpenRouter only</option>
+      </select>
+      <label>Auto order (comma separated)</label>
+      <input id="sOrder" placeholder="anythingllm,ollama,groq,gemini,openrouter">
+    </div>
+
+    <div class="card" style="margin-top:10px" data-p="anythingllm">
+      <h3>Laptop · AnythingLLM workspace</h3>
+      <label>Tailscale HTTPS address (port 8443)</label>
+      <input data-k="url" placeholder="https://your-laptop.tailxxxx.ts.net:8443">
+      <label>API key — AnythingLLM → Settings → Developer API</label>
+      <input data-k="key" type="password" placeholder="XXXXXXX-XXXXXXX-…">
+      <label>Workspace</label>
+      <input data-k="model" list="anythingllm-models" placeholder="hunter-lab"><datalist id="anythingllm-models"></datalist>
+      <div class="inline"><button class="btn" data-act="test">Test</button><button class="btn" data-act="models">Fetch workspaces</button></div>
+      <div class="hint">Uses your documents and memory in that workspace. Only works while the laptop is on.</div>
+      <div class="res"></div>
+    </div>
+
+    <div class="card" style="margin-top:10px" data-p="ollama">
+      <h3>Laptop · Ollama</h3>
+      <label>Tailscale HTTPS address</label>
+      <input data-k="url" placeholder="https://your-laptop.tailxxxx.ts.net">
+      <label>Model</label>
+      <input data-k="model" list="ollama-models" placeholder="qwen3:4b"><datalist id="ollama-models"></datalist>
+      <div class="inline"><button class="btn" data-act="test">Test</button><button class="btn" data-act="models">Fetch models</button></div>
+      <div class="res"></div>
+    </div>
+
+    <div class="card" style="margin-top:10px" data-p="groq">
+      <h3>Groq · free cloud (fast)</h3>
+      <label>API key — console.groq.com/keys</label>
+      <input data-k="key" type="password" placeholder="gsk_…">
+      <label>Model</label>
+      <input data-k="model" list="groq-models" placeholder="openai/gpt-oss-120b"><datalist id="groq-models"></datalist>
+      <div class="inline"><button class="btn" data-act="test">Test</button><button class="btn" data-act="models">Fetch models</button></div>
+      <div class="res"></div>
+    </div>
+
+    <div class="card" style="margin-top:10px" data-p="gemini">
+      <h3>Google Gemini · free cloud</h3>
+      <label>API key — aistudio.google.com/apikey</label>
+      <input data-k="key" type="password" placeholder="AQ.… (or older AIza…)">
+      <label>Model</label>
+      <input data-k="model" list="gemini-models" placeholder="gemini-3.8-flash"><datalist id="gemini-models"></datalist>
+      <div class="inline"><button class="btn" data-act="test">Test</button><button class="btn" data-act="models">Fetch models</button></div>
+      <div class="hint">Free tier: Google may use prompts to improve its models. Avoid sending private data here.</div>
+      <div class="res"></div>
+    </div>
+
+    <div class="card" style="margin-top:10px" data-p="openrouter">
+      <h3>OpenRouter · free models</h3>
+      <label>API key — openrouter.ai/keys</label>
+      <input data-k="key" type="password" placeholder="sk-or-…">
+      <label>Model (must end in :free)</label>
+      <input data-k="model" list="openrouter-models" placeholder="tap Fetch models"><datalist id="openrouter-models"></datalist>
+      <div class="inline"><button class="btn" data-act="test">Test</button><button class="btn" data-act="models">Fetch models</button></div>
+      <div class="res"></div>
+    </div>
+
+    <div class="card" style="margin-top:10px">
+      <h3>Voice</h3>
+      <label class="toggle"><span>Read replies aloud in Chat too</span><input type="checkbox" id="sSpeakChat"></label>
+      <label>Speaking speed</label>
+      <input type="range" id="sRate" min="0.7" max="1.4" step="0.05">
+    </div>
+
+    <div class="card" style="margin-top:10px">
+      <h3>Data</h3>
+      <div class="hint">Keys and chats stay only on this phone (browser storage). Nothing is sent to GitHub.</div>
+      <div class="inline">
+        <button class="btn" id="sExport">Export settings</button>
+        <button class="btn" id="sImport">Import settings</button>
+        <button class="btn danger" id="sClear">Clear chat</button>
+      </div>
+      <input type="file" id="sFile" accept="application/json" hidden>
+    </div>
+    <div class="sub" style="text-align:center;margin:16px 0">HUNTER · v0.5 preview</div>
+  </section>
+</main>
+
+<nav>
+  <button class="active" data-v="homeView"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
+  <button data-v="chatView"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat</button>
+  <div class="fabwrap"><button id="fab" aria-label="Talk to HUNTER"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg></button></div>
+  <button data-v="toolsView"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>Tools</button>
+  <button data-v="dashView"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</button>
+  <button class="hide" data-v="voiceView">Voice</button>
+  <button class="hide" data-v="setView">Settings</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* ============ storage ============ */
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch{ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} }
+};
+const DEFAULTS = {
+  mode: "auto",
+  order: ["anythingllm","ollama","groq","gemini","openrouter"],
+  anythingllm: { url: "", key: "", model: "hunter-lab" },
+  ollama: { url: "", model: "qwen3:4b" },
+  groq: { key: "", model: "openai/gpt-oss-120b" },
+  gemini: { key: "", model: "gemini-3.8-flash" },
+  openrouter: { key: "", model: "" },
+  voiceLang: "en-IN", voiceLoop: false, speakChat: false, rate: 1
+};
+const S = Object.assign(structuredClone(DEFAULTS), LS.get("hunter.settings", {}));
+const ALLP = ["anythingllm","ollama","groq","gemini","openrouter"];
+for (const p of ALLP) S[p] = Object.assign({}, DEFAULTS[p], S[p] || {});
+if (!S.order.includes("anythingllm")){ S.order.unshift("anythingllm"); LS.set("hunter.settings", S); }
+const saveS = () => LS.set("hunter.settings", S);
+/* one-tap setup: #setup=<base64 JSON> (the hash never leaves the phone) */
+(function importFromHash(){
+  const m = location.hash.match(/^#setup=(.+)$/); if (!m) return;
+  try{
+    const j = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
+    for (const k of Object.keys(j)){ if (S[k] && typeof S[k] === "object" && !Array.isArray(S[k])) Object.assign(S[k], j[k]); else S[k] = j[k]; }
+    saveS(); window.__setupDone = Object.keys(j).join(", ");
+  }catch(e){ window.__setupDone = "error"; }
+  history.replaceState(null, "", location.pathname);
+})();
+
+let chat = LS.get("hunter.chat", []);           // {role, content, provider?, ms?, t}
+const saveChat = () => LS.set("hunter.chat", chat.slice(-200));
+const stats = LS.get("hunter.stats", { days:{}, fall:{}, prov:{} });
+const saveStats = () => LS.set("hunter.stats", stats);
+const today = () => new Date().toISOString().slice(0,10);
+
+/* ============ helpers ============ */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => s.replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+function toast(t){ const el=$("#toast"); el.textContent=t; el.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove("show"),2200); }
+function stripThink(s){ return s.replace(/<think>[\s\S]*?<\/think>/g,"").replace(/<think>[\s\S]*$/,"").trimStart(); }
+function md(s){
+  s = stripThink(s);
+  const parts = s.split(/```/);
+  return parts.map((p,i)=>{
+    if (i%2){ const nl=p.indexOf("\n"); const code = nl>=0 ? p.slice(nl+1) : p; return "<pre><code>"+esc(code)+"</code></pre>"; }
+    let h = esc(p);
+    h = h.replace(/`([^`]+)`/g,"<code>$1</code>")
+         .replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>")
+         .replace(/^#{1,4} (.*)$/gm,"<b>$1</b>")
+         .replace(/^\s*[-*] (.*)$/gm,"• $1")
+         .replace(/\n/g,"<br>");
+    return h;
+  }).join("");
+}
+function plain(s){ return stripThink(s).replace(/```[\s\S]*?```/g," (code shown on screen) ").replace(/[*_#`>|]/g,"").replace(/\s+/g," ").trim(); }
+async function withTimeout(promiseFn, ms){
+  const ac = new AbortController(); const t = setTimeout(()=>ac.abort(), ms);
+  try { return await promiseFn(ac.signal); } finally { clearTimeout(t); }
+}
+
+/* ============ providers ============ */
+const PROV = {
+  anythingllm: { name:"Laptop (AnythingLLM)", alm:true, laptop:true, ready:()=>!!S.anythingllm.url && !!S.anythingllm.key && !!S.anythingllm.model },
+  ollama: { name:"Laptop (Ollama)", laptop:true, ready:()=>!!S.ollama.url && !!S.ollama.model,
+    url:()=>S.ollama.url.replace(/\/+$/,"")+"/v1/chat/completions", headers:()=>({}) },
+  groq: { name:"Groq", ready:()=>!!S.groq.key && !!S.groq.model,
+    url:()=>"https://api.groq.com/openai/v1/chat/completions", headers:()=>({ Authorization:"Bearer "+S.groq.key }) },
+  openrouter: { name:"OpenRouter", ready:()=>!!S.openrouter.key && !!S.openrouter.model,
+    url:()=>"https://openrouter.ai/api/v1/chat/completions",
+    headers:()=>({ Authorization:"Bearer "+S.openrouter.key, "HTTP-Referer":location.origin, "X-Title":"HUNTER" }) },
+  gemini: { name:"Gemini", ready:()=>!!S.gemini.key && !!S.gemini.model, gemini:true }
+};
+
+let laptopOnline = null, laptopMs = null;
+async function pingLaptop(){
+  if (!S.ollama.url){ laptopOnline = null; paintStatus(); return false; }
+  const t0 = performance.now();
+  try{
+    const r = await withTimeout(sig => fetch(S.ollama.url.replace(/\/+$/,"")+"/api/tags",{signal:sig}), 3000);
+    laptopOnline = r.ok; laptopMs = Math.round(performance.now()-t0);
+  }catch{ laptopOnline = false; laptopMs = null; }
+  paintStatus(); return laptopOnline;
+}
+
+async function streamOpenAI(p, messages, onTok, signal){
+  const res = await fetch(PROV[p].url(), { method:"POST", signal,
+    headers: Object.assign({ "Content-Type":"application/json" }, PROV[p].headers()),
+    body: JSON.stringify({ model: S[p].model, messages, stream: true }) });
+  if (!res.ok) throw await apiError(res);
+  await readSSE(res, j => { const d = j.choices && j.choices[0] && j.choices[0].delta; if (d && d.content) onTok(d.content); });
+}
+async function streamGemini(messages, onTok, signal){
+  const sys = messages.find(m=>m.role==="system");
+  const contents = messages.filter(m=>m.role!=="system").map(m=>({ role: m.role==="assistant"?"model":"user", parts:[{text:m.content}].concat((m.images||[]).map(i=>({ inline_data:{ mime_type:i.mime, data:i.data } }))) }));
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(S.gemini.model)+":streamGenerateContent?alt=sse";
+  const res = await fetch(url, { method:"POST", signal,
+    headers:{ "Content-Type":"application/json", "x-goog-api-key": S.gemini.key },
+    body: JSON.stringify({ systemInstruction: sys ? { parts:[{text:sys.content}] } : undefined, contents }) });
+  if (!res.ok) throw await apiError(res);
+  await readSSE(res, j => {
+    const parts = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || [];
+    for (const pt of parts) if (pt.text && !pt.thought) onTok(pt.text);
+  });
+}
+const almBase = () => S.anythingllm.url.replace(/\/+$/,"");
+async function streamALM(messages, onTok, signal){
+  const last = messages.filter(m=>m.role==="user").pop();
+  const sys = messages.find(m=>m.role==="system");
+  const res = await fetch(almBase()+"/api/v1/workspace/"+encodeURIComponent(S.anythingllm.model)+"/stream-chat", { method:"POST", signal,
+    headers:{ "Content-Type":"application/json", Authorization:"Bearer "+S.anythingllm.key },
+    body: JSON.stringify({ message: (sys ? "[Context: "+sys.content+"]\n\n" : "") + last.content, mode:"chat", sessionId:"hunter-mobile" }) });
+  if (!res.ok) throw await apiError(res);
+  await readSSE(res, j => {
+    if (j.error) throw new Error(String(j.error));
+    if (j.textResponse && (j.type === "textResponseChunk" || j.type === "textResponse")) onTok(j.textResponse);
+  });
+}
+async function pingALM(){
+  try{ const r = await withTimeout(sig => fetch(almBase()+"/api/ping",{signal:sig}), 3000); return r.ok; }catch{ return false; }
+}
+async function apiError(res){
+  const raw = await res.text(); let m = raw;
+  try { const j = JSON.parse(raw); const e = Array.isArray(j) ? j[0].error : j.error; if (e) m = (e.message || JSON.stringify(e)) + (e.status ? " ["+e.status+"]" : ""); } catch {}
+  return new Error(res.status + " " + m.slice(0,260));
+}
+async function readSSE(res, onJson){
+  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+  for(;;){
+    const { value, done } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream:true });
+    let i; while ((i = buf.indexOf("\n")) >= 0){
+      const line = buf.slice(0,i).trim(); buf = buf.slice(i+1);
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim(); if (data === "[DONE]") return;
+      let j; try { j = JSON.parse(data); } catch { continue; }
+      onJson(j);
+    }
+  }
+}
+
+/* ============ the brain ============ */
+function systemPrompt(voice){
+  const last = LS.get("hunter.lastActive", 0);
+  const away = Date.now() - last > 15*60*1000;
+  return [
+    "You are HUNTER, a personal AI agent (Jarvis-like) for one owner, an aerospace documentation project manager and aeronautical engineer.",
+    away ? "He has just come back after a break: greet him once as \"Hunter\" at the start of this reply."
+         : "This is a continuing conversation: you may call him \"H\" occasionally, but do not repeat his name in every reply.",
+    "He often mixes English, Hindi, Telugu and Kannada. Understand all of it and reply in clear English unless he asks for another language.",
+    "Be practical, direct and accurate. Say so when you are unsure.",
+    voice ? "This reply will be spoken aloud: keep it short (1-4 sentences), no markdown, no lists, no code." : "Use short paragraphs; use code blocks only for code.",
+    "Current date and time: " + new Date().toString(),
+    (typeof extraSystem === "function" ? extraSystem() : "")
+  ].join(" ");
+}
+
+let busy = false, currentAbort = null;
+async function ask(text, opts = {}){
+  if (busy || !text.trim()) return null;
+  busy = true; $("#sendBtn").disabled = true;
+  const sys = systemPrompt(!!opts.voice);
+  LS.set("hunter.lastActive", Date.now());
+  chat.push({ role:"user", content:text, t:Date.now() }); saveChat(); renderChat();
+
+  const history = [{ role:"system", content:sys }].concat(
+    chat.filter(m=>(m.role==="user"||m.role==="assistant") && !m.private).slice(-20).map(m=>({ role:m.role, content:stripThink(m.content) })));
+
+  const lastU = history[history.length-1];
+  if (opts.aiText) lastU.content = opts.aiText;
+  if (opts.images && opts.images.length) lastU.images = opts.images;
+  let order = S.mode === "auto" ? S.order.filter(p => PROV[p] && PROV[p].ready()) : [S.mode];
+  if (lastU.images){
+    order = PROV.gemini.ready() ? ["gemini"] : [];
+    if (!order.length){ note("Photo questions need the Gemini key (Settings → Gemini)."); done(); return null; }
+  }
+  if (!order.length){ note("No AI is set up yet. Open Settings and add at least one provider."); done(); return null; }
+
+  const msg = { role:"assistant", content:"", t:Date.now() };
+  chat.push(msg); const el = renderChat(true);
+
+  for (const p of order){
+    if (!PROV[p].ready()){ continue; }
+    if (p === "ollama" && S.mode === "auto" && !(await pingLaptop())){ bumpFall(p, "laptop offline"); continue; }
+    if (p === "anythingllm" && S.mode === "auto" && !(await pingALM())){ bumpFall(p, "laptop offline"); continue; }
+    msg.provider = p; msg.content = ""; paintMsg(el, msg, true);
+    const t0 = performance.now();
+    try{
+      currentAbort = new AbortController();
+      const kill = setTimeout(()=>currentAbort.abort(), 90000);
+      const onTok = tok => { msg.content += tok; paintMsg(el, msg, true); };
+      if (PROV[p].alm) await streamALM(history, onTok, currentAbort.signal);
+      else if (PROV[p].gemini) await streamGemini(history, onTok, currentAbort.signal);
+      else await streamOpenAI(p, history, onTok, currentAbort.signal);
+      clearTimeout(kill);
+      if (!stripThink(msg.content).trim()) throw new Error("empty reply");
+      msg.ms = Math.round(performance.now()-t0);
+      bumpUse(p, msg.ms);
+      paintMsg(el, msg, false); saveChat(); done();
+      LS.set("hunter.lastActive", Date.now());
+      if (!opts.voice && S.speakChat) speak(msg.content);
+      return msg.content;
+    }catch(e){
+      bumpFall(p, String(e.message||e));
+      if (S.mode !== "auto") break;
+    }
+  }
+  msg.content = "⚠️ No provider answered. Check Dashboard → AI providers for the error.";
+  msg.provider = null; paintMsg(el, msg, false); saveChat(); done(); return null;
+
+  function done(){ busy = false; $("#sendBtn").disabled = false; refreshDash(); }
+}
+function note(t){ chat.push({ role:"note", content:t, t:Date.now() }); saveChat(); renderChat(); }
+function bumpUse(p, ms){
+  const d = stats.days[today()] = stats.days[today()] || {}; d[p] = (d[p]||0)+1;
+  const pr = stats.prov[p] = stats.prov[p] || {}; pr.ms = ms; pr.ok = Date.now(); pr.err = null;
+  saveStats();
+}
+function bumpFall(p, err){
+  stats.fall[today()] = (stats.fall[today()]||0)+1;
+  const pr = stats.prov[p] = stats.prov[p] || {}; pr.err = err.slice(0,140); pr.errT = Date.now();
+  saveStats();
+}
+
+/* ============ chat UI ============ */
+function renderChat(returnLast){
+  const box = $("#msgs"); box.innerHTML = "";
+  if (!chat.length){
+    box.innerHTML = '<div class="empty"><b>HUNTER is ready.</b>Type or tap the mic. Mix English, Hindi, Telugu or Kannada — replies come back in English.</div>';
+    return null;
+  }
+  let lastEl = null;
+  for (const m of chat){ const el = document.createElement("div"); box.appendChild(el); paintMsg(el, m, false); lastEl = el; }
+  box.scrollTop = box.scrollHeight;
+  return returnLast ? lastEl : null;
+}
+function paintMsg(el, m, streaming){
+  el.className = "msg " + m.role;
+  if (m.role === "phone"){ el.className = "msg assistant"; el.innerHTML = (m.html || "") + '<div class="meta">📱 on this phone · private</div>'; return; }
+  if (m.role === "user" || m.role === "note"){ el.innerHTML = esc(m.content).replace(/\n/g,"<br>"); return; }
+  const body = m.content ? md(m.content) : '<span class="typing"><i></i><i></i><i></i></span>';
+  const who = m.provider ? PROV[m.provider].name : "";
+  const meta = streaming ? (who ? '<div class="meta">'+esc(who)+' · typing…</div>' : "")
+    : '<div class="meta">'+esc(who)+(m.ms?' · '+(m.ms/1000).toFixed(1)+'s':'')+
+      ' <button data-copy>copy</button> <button data-say>speak</button> <button data-note>save note</button></div>';
+  el.innerHTML = body + meta;
+  const c = el.querySelector("[data-copy]"); if (c) c.onclick = () => { navigator.clipboard.writeText(stripThink(m.content)); toast("Copied"); };
+  const s = el.querySelector("[data-say]"); if (s) s.onclick = () => speak(m.content);
+  const n = el.querySelector("[data-note]"); if (n) n.onclick = () => { if (window.saveNote) window.saveNote(stripThink(m.content)); };
+  const box = $("#msgs"); box.scrollTop = box.scrollHeight;
+}
+const input = $("#input");
+input.addEventListener("input", () => { input.style.height="auto"; input.style.height=Math.min(input.scrollHeight,120)+"px"; });
+input.addEventListener("keydown", e => { if (e.key==="Enter" && !e.shiftKey && !matchMedia("(pointer:coarse)").matches){ e.preventDefault(); send(); } });
+$("#sendBtn").onclick = send;
+async function send(){
+  const t = input.value; const att = window.peekAttachment ? window.peekAttachment() : null;
+  if (!t.trim() && !att) return;
+  input.value=""; input.style.height="auto";
+  if (!att && window.hunterIntercept && await window.hunterIntercept(t)) return;
+  if (att){ window.clearAttachment(); return ask((att.label+" "+t).trim(), { aiText: att.aiText ? att.aiText(t) : undefined, images: att.images }); }
+  ask(t);
+}
+
+/* ============ voice ============ */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function listenOnce(lang, onInterim){
+  return new Promise((resolve, reject) => {
+    if (!SR) return reject(new Error("Speech recognition not supported in this browser. Use Chrome on Android."));
+    const r = new SR(); r.lang = lang; r.interimResults = true; r.maxAlternatives = 1; r.continuous = false;
+    let finalText = "";
+    r.onresult = e => {
+      let interim = "";
+      for (let i=e.resultIndex;i<e.results.length;i++){
+        if (e.results[i].isFinal) finalText += e.results[i][0].transcript; else interim += e.results[i][0].transcript;
+      }
+      onInterim && onInterim(finalText + interim);
+    };
+    r.onerror = e => reject(new Error(e.error));
+    r.onend = () => resolve(finalText.trim());
+    listenOnce.current = r; r.start();
+  });
+}
+function speak(text){
+  return new Promise(resolve => {
+    if (!("speechSynthesis" in window)) return resolve();
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(plain(text));
+    const voices = speechSynthesis.getVoices();
+    const v = voices.find(v=>v.lang===S.voiceLang) || voices.find(v=>v.lang==="en-IN") || voices.find(v=>v.lang.startsWith("en"));
+    if (v){ u.voice = v; u.lang = v.lang; }
+    u.rate = S.rate || 1;
+    u.onend = u.onerror = () => resolve();
+    speechSynthesis.speak(u);
+  });
+}
+if (window.speechSynthesis) speechSynthesis.getVoices();
+
+let voiceOn = false;
+const orb = $("#orb");
+function orbState(s, label){ orb.className = s; window.__scope = s || "idle"; const f = document.getElementById("fab"); if (f) f.classList.toggle("live", !!s); $("#vState").textContent = label; }
+orb.onclick = async () => {
+  if (voiceOn){ voiceOn = false; try{ listenOnce.current && listenOnce.current.abort(); }catch{} if (window.speechSynthesis) speechSynthesis.cancel(); if (currentAbort) currentAbort.abort(); orbState("", "Stopped. Tap to talk again."); return; }
+  voiceOn = true; voiceLoop();
+};
+async function voiceLoop(){
+  while (voiceOn){
+    orbState("listening", "Listening…"); $("#vHeard").textContent = "";
+    let heard = "";
+    try { heard = await listenOnce(S.voiceLang, t => $("#vHeard").textContent = t); }
+    catch(e){ orbState("", e.message === "no-speech" ? "Didn't catch that. Tap to try again." : "Mic error: "+e.message); voiceOn = false; return; }
+    if (!voiceOn) return;
+    if (!heard){ orbState("", "Didn't catch that. Tap to try again."); voiceOn = false; return; }
+    $("#vHeard").textContent = heard;
+    orbState("thinking", "Thinking…"); $("#vReply").textContent = "";
+    if (window.hunterIntercept && await window.hunterIntercept(heard, true)){ if (!S.voiceLoop){ voiceOn=false; orbState("", "Done. Tap to talk again."); return; } continue; }
+    const reply = await ask(heard, { voice:true });
+    if (!voiceOn) return;
+    if (!reply){ orbState("", "No AI answered. Check Dashboard."); voiceOn = false; return; }
+    $("#vReply").textContent = plain(reply);
+    orbState("speaking", "Speaking…");
+    await speak(reply);
+    if (!S.voiceLoop){ voiceOn = false; orbState("", "Tap the orb to talk again"); return; }
+  }
+}
+$("#dictBtn").onclick = async () => {
+  const b = $("#dictBtn");
+  if (b.classList.contains("live")){ try{ listenOnce.current.stop(); }catch{} return; }
+  b.classList.add("live");
+  const before = input.value ? input.value.trimEnd()+" " : "";
+  try { const t = await listenOnce(S.voiceLang, t => input.value = before + t); input.value = before + t; }
+  catch(e){ toast("Mic: "+e.message); }
+  b.classList.remove("live"); input.focus();
+};
+
+/* ============ dashboard ============ */
+function paintStatus(){
+  const d = $("#laptopDot");
+  d.className = "dot " + (laptopOnline === true ? "ok" : laptopOnline === false ? "bad" : "");
+  $("#modeText").textContent = S.mode === "auto" ? "Auto" : PROV[S.mode].name;
+  $("#dLaptop").textContent = laptopOnline === true ? "Online" : laptopOnline === false ? "Offline" : "Not set";
+  $("#dLaptop").style.color = laptopOnline === true ? "var(--ok)" : laptopOnline === false ? "var(--bad)" : "var(--muted)";
+  $("#dLaptopSub").textContent = laptopOnline ? (S.ollama.model+" · "+laptopMs+" ms") : (S.ollama.url ? "Cloud will take over" : "Add address in Settings");
+}
+function refreshDash(){
+  const d = stats.days[today()] || {};
+  $("#dToday").textContent = Object.values(d).reduce((a,b)=>a+b,0);
+  $("#dFall").textContent = stats.fall[today()] || 0;
+  $("#dMode").textContent = S.mode === "auto" ? "Auto" : PROV[S.mode].name;
+  $("#dModeSub").textContent = S.mode === "auto" ? S.order.map(p=>PROV[p]?PROV[p].name:p).join(" → ") : "manual";
+  $("#dProv").innerHTML = ALLP.map(p=>{
+    const pr = stats.prov[p] || {}; const ready = PROV[p].ready();
+    const recentErr = pr.err && (!pr.ok || pr.errT > pr.ok);
+    const cls = !ready ? "" : recentErr ? "bad" : pr.ok ? "ok" : "warn";
+    const sub = !ready ? "not set up" : recentErr ? "last error: "+esc(pr.err) : pr.ok ? "OK · "+(pr.ms/1000).toFixed(1)+"s last reply" : "set up, not used yet";
+    return '<div class="p"><span class="dot '+cls+'"></span><div class="n">'+PROV[p].name+
+      '<div class="sub">'+esc(S[p].model||"no model")+' — '+sub+'</div></div><b>'+(d[p]||0)+'</b></div>';
+  }).join("");
+  const days = []; for (let i=6;i>=0;i--){ const t = new Date(Date.now()-i*864e5).toISOString().slice(0,10); const v = stats.days[t]||{}; days.push([t, Object.values(v).reduce((a,b)=>a+b,0)]); }
+  const max = Math.max(1, ...days.map(x=>x[1]));
+  $("#dWeek").innerHTML = days.map(([t,n])=>{
+    const lab = new Date(t+"T12:00:00").toLocaleDateString(undefined,{weekday:"short"});
+    return '<div style="display:flex;align-items:center;gap:8px;margin:4px 0"><span class="sub" style="width:34px">'+lab+
+      '</span><div class="bar" style="flex:1;margin:0"><i style="width:'+(n/max*100)+'%"></i></div><span class="sub" style="width:22px;text-align:right">'+n+'</span></div>';
+  }).join("");
+  paintStatus();
+}
+$("#dRefresh").onclick = async () => {
+  await pingLaptop();
+  for (const p of ["anythingllm","groq","gemini","openrouter"]) if (PROV[p].ready()) await testProvider(p, null);
+  refreshDash(); toast("Checked");
+};
+
+/* ============ settings ============ */
+function bindSettings(){
+  $("#sMode").value = S.mode;
+  $("#sMode").onchange = e => { S.mode = e.target.value; saveS(); refreshDash(); };
+  $("#sOrder").value = S.order.join(",");
+  $("#sOrder").onchange = e => { const o = e.target.value.split(",").map(x=>x.trim()).filter(x=>PROV[x]); if (o.length){ S.order = o; saveS(); refreshDash(); } else e.target.value = S.order.join(","); };
+  $$("[data-p]").forEach(card => {
+    const p = card.dataset.p;
+    card.querySelectorAll("[data-k]").forEach(inp => {
+      inp.value = S[p][inp.dataset.k] || "";
+      inp.onchange = () => { inp.value = inp.dataset.k === "key" ? inp.value.replace(/\s+/g,"") : inp.value.trim(); S[p][inp.dataset.k] = inp.value; saveS(); refreshDash(); if (p==="ollama") pingLaptop(); };
+    });
+    card.querySelector('[data-act="test"]').onclick = () => testProvider(p, card.querySelector(".res"));
+    card.querySelector('[data-act="models"]').onclick = () => fetchModels(p, card.querySelector(".res"));
+  });
+  $("#vLang").value = S.voiceLang; $("#vLang").onchange = e => { S.voiceLang = e.target.value; saveS(); };
+  $("#vLoop").checked = S.voiceLoop; $("#vLoop").onchange = e => { S.voiceLoop = e.target.checked; saveS(); };
+  $("#sSpeakChat").checked = S.speakChat; $("#sSpeakChat").onchange = e => { S.speakChat = e.target.checked; saveS(); };
+  $("#sRate").value = S.rate; $("#sRate").onchange = e => { S.rate = +e.target.value; saveS(); };
+  $("#sClear").onclick = () => { if (confirm("Clear all chat messages on this phone?")){ chat = []; saveChat(); renderChat(); toast("Chat cleared"); } };
+  $("#sExport").onclick = () => {
+    const blob = new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "hunter-settings.json"; a.click();
+    toast("Contains your API keys — keep it private");
+  };
+  $("#sImport").onclick = () => $("#sFile").click();
+  $("#sFile").onchange = async e => {
+    try{ const j = JSON.parse(await e.target.files[0].text()); Object.assign(S, j); saveS(); bindSettings(); refreshDash(); toast("Settings imported"); }
+    catch{ toast("Not a valid settings file"); }
+  };
+}
+async function testProvider(p, resEl){
+  const say = (t, ok) => { if (resEl){ resEl.textContent = t; resEl.style.color = ok ? "var(--ok)" : "var(--bad)"; } };
+  if (!PROV[p].ready()){ say("Fill in the fields first.", false); return; }
+  say("Testing…", true); if (resEl) resEl.style.color = "var(--muted)";
+  const t0 = performance.now(); let out = "";
+  try{
+    const msgs = [{role:"system",content:"Reply with one short word."},{role:"user",content:"Say ready."}];
+    await withTimeout(sig => PROV[p].alm ? streamALM(msgs, t=>out+=t, sig) : PROV[p].gemini ? streamGemini(msgs, t=>out+=t, sig) : streamOpenAI(p, msgs, t=>out+=t, sig), 30000);
+    const ms = Math.round(performance.now()-t0);
+    const pr = stats.prov[p] = stats.prov[p] || {}; pr.ok = Date.now(); pr.ms = ms; pr.err = null; saveStats();
+    say("✓ Works ("+(ms/1000).toFixed(1)+"s): "+stripThink(out).slice(0,40), true);
+    if (p === "ollama"){ laptopOnline = true; laptopMs = ms; }
+  }catch(e){
+    const msg = e.name === "AbortError" ? "timed out" : (e.message||String(e));
+    bumpFall(p, msg); say("✗ "+msg+(msg.includes("Failed to fetch") && p==="ollama" ? " — is the laptop on, Tailscale connected, and OLLAMA_ORIGINS set?" : ""), false);
+    if (p === "ollama") laptopOnline = false;
+  }
+  refreshDash();
+}
+async function fetchModels(p, resEl){
+  resEl.style.color = "var(--muted)"; resEl.textContent = "Loading models…";
+  try{
+    let ids = [];
+    if (p === "anythingllm"){ const r = await fetch(almBase()+"/api/v1/workspaces",{headers:{Authorization:"Bearer "+S.anythingllm.key}}); if (!r.ok) throw await apiError(r); const j = await r.json(); ids = j.workspaces.map(w=>w.slug); }
+    if (p === "ollama"){ const j = await (await fetch(S.ollama.url.replace(/\/+$/,"")+"/api/tags")).json(); ids = j.models.map(m=>m.name); }
+    if (p === "groq"){ const j = await (await fetch("https://api.groq.com/openai/v1/models",{headers:{Authorization:"Bearer "+S.groq.key}})).json(); ids = j.data.map(m=>m.id); }
+    if (p === "openrouter"){ const j = await (await fetch("https://openrouter.ai/api/v1/models")).json(); ids = j.data.filter(m=>m.id.endsWith(":free")).map(m=>m.id); }
+    if (p === "gemini"){ const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",{headers:{"x-goog-api-key":S.gemini.key}}); if (!r.ok) throw await apiError(r); const j = await r.json();
+      ids = j.models.filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace(/^models\//,"")); }
+    ids.sort();
+    $("#"+p+"-models").innerHTML = ids.map(i=>'<option value="'+esc(i)+'">').join("");
+    resEl.style.color = "var(--ok)"; resEl.textContent = ids.length+(p==="anythingllm"?" workspaces":" models")+" found — tap the box above to pick one.";
+  }catch(e){ resEl.style.color = "var(--bad)"; resEl.textContent = "✗ Couldn't load models: "+(e.message||e); }
+}
+
+/* ============ navigation & boot ============ */
+$$("nav button").forEach(b => b.onclick = () => {
+  $$("nav button").forEach(x=>x.classList.toggle("active", x===b));
+  $$("section.view").forEach(v=>v.classList.toggle("active", v.id===b.dataset.v));
+  if (b.dataset.v === "dashView"){ refreshDash(); pingLaptop(); }
+});
+$("#modeChip").onclick = () => $('nav button[data-v="setView"]').click();
+bindSettings(); renderChat(); refreshDash(); pingLaptop();
+if (window.__setupDone) setTimeout(()=>toast(window.__setupDone==="error" ? "Setup link was invalid" : "Setup imported ✓ ("+window.__setupDone+")"), 400);
+setInterval(pingLaptop, 60000);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("../sw.js").catch(()=>{});
+</script>
+<script src="../tools.js"></script>
+<script src="../phone.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
