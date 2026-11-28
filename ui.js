@@ -24,6 +24,7 @@ function applyTheme(){
   const dark = t === "dark" || (t === "system" && mq.matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.querySelector('meta[name="theme-color"]').content = dark ? "#0F100C" : "#F3F4EE";
+  if (typeof NATIVE !== "undefined" && NATIVE) hp("bars", { color: dark ? "#0F100C" : "#F3F4EE", light: !dark }).catch(() => {});
 }
 mq.addEventListener && mq.addEventListener("change", applyTheme);
 applyTheme();

@@ -10,6 +10,9 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.Cursor;
+import android.graphics.Color;
+import android.view.View;
+import android.view.Window;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.location.Address;
@@ -279,6 +282,20 @@ public class Bridge {
                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                         act.startActivity(i);
                         reply(id, "opened");
+                    } catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "bars": main.post(() -> {
+                    try {
+                        int c = Color.parseColor(a.optString("color", "#F3F4EE"));
+                        Window w = act.getWindow();
+                        w.setStatusBarColor(c);
+                        w.setNavigationBarColor(c);
+                        View d = w.getDecorView();
+                        int f = d.getSystemUiVisibility();
+                        int lightFlags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                        if (a.optBoolean("light", true)) f |= lightFlags; else f &= ~lightFlags;
+                        d.setSystemUiVisibility(f);
+                        reply(id, "ok");
                     } catch (Exception e) { fail(id, e.getMessage()); }
                 }); break;
                 case "device": {
