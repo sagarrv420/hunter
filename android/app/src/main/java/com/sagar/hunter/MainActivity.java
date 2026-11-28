@@ -16,8 +16,8 @@ import android.graphics.Bitmap;
 
 /** HUNTER: a WebView shell around https://sagarrv420.github.io/hunter/ with a phone bridge. */
 public class MainActivity extends Activity {
-    static final String HOME = "https://sagarrv420.github.io/hunter/";
-    static final String HOST = "sagarrv420.github.io";
+static final String HOME = "https://hunter-web.pages.dev/";
+static final String HOST = "hunter-web.pages.dev";
     static final int FILE_REQ = 4242;
 
     WebView web;
