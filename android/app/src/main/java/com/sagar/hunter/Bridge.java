@@ -39,8 +39,12 @@ import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.telephony.SmsManager;
 import android.util.Base64;
-import android.webkit.JavascriptInterface;
+import android.app.AlertDialog;
 import android.webkit.WebView;
+
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebMessageCompat;
+import androidx.webkit.WebViewCompat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -63,7 +67,7 @@ import java.util.concurrent.Executors;
  * Only pages from sagarrv420.github.io can use it. Phone data is returned to the page only;
  * the bridge itself never sends anything to the internet.
  */
-public class Bridge {
+public class Bridge implements WebViewCompat.WebMessageListener {
     private final Activity act;
     private final WebView web;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -85,8 +89,35 @@ public class Bridge {
 
     void setPageUrl(String url) { pageUrl = url == null ? "" : url; }
 
-    private boolean trusted() {
-        try { return MainActivity.HOST.equals(Uri.parse(pageUrl).getHost()); } catch (Exception e) { return false; }
+    /* Android only delivers messages from https://<HOST> (set in MainActivity), checked for every frame.
+       We also require the main frame, so content embedded from elsewhere can never reach the phone. */
+    private volatile JavaScriptReplyProxy proxy;
+
+    @Override
+    public void onPostMessage(WebView view, WebMessageCompat message, Uri sourceOrigin, boolean isMainFrame, JavaScriptReplyProxy replyProxy) {
+        if (!isMainFrame || sourceOrigin == null || !"https".equals(sourceOrigin.getScheme()) || !MainActivity.HOST.equals(sourceOrigin.getHost())) return;
+        proxy = replyProxy;
+        try {
+            JSONObject m = new JSONObject(message.getData());
+            JSONObject args = m.optJSONObject("args");
+            dispatch(m.optString("id"), m.optString("method"), args == null ? new JSONObject() : args);
+        } catch (Exception ignored) { }
+    }
+
+    /** Native Android confirmation: web code cannot skip it. Runs ok only if the user taps the confirm button. */
+    private void confirm(String id, String title, String msg, String yes, Runnable ok) {
+        main.post(() -> {
+            try {
+                final boolean[] done = {false};
+                new AlertDialog.Builder(act)
+                        .setTitle(title)
+                        .setMessage(msg)
+                        .setPositiveButton(yes, (d, w) -> { done[0] = true; bg.execute(ok); })
+                        .setNegativeButton("Cancel", (d, w) -> { done[0] = true; fail(id, "cancelled"); })
+                        .setOnDismissListener(d -> { if (!done[0]) fail(id, "cancelled"); })
+                        .show();
+            } catch (Exception e) { fail(id, "cancelled"); }
+        });
     }
 
     /* ---------------- reply helpers ---------------- */
@@ -109,13 +140,21 @@ public class Bridge {
     }
 
     private void send(String id, JSONObject o) {
-        final String js = "window.__hpCb && window.__hpCb(" + JSONObject.quote(id) + "," + o.toString() + ")";
-        main.post(() -> web.evaluateJavascript(js, null));
+        try { o.put("id", id); } catch (Exception ignored) { }
+        post(o.toString());
     }
 
     private void event(String type, String text) {
-        final String js = "window.__hpEvt && window.__hpEvt(" + JSONObject.quote(type) + "," + JSONObject.quote(text == null ? "" : text) + ")";
-        main.post(() -> web.evaluateJavascript(js, null));
+        try {
+            JSONObject o = new JSONObject();
+            o.put("evt", type);
+            o.put("data", text == null ? "" : text);
+            post(o.toString());
+        } catch (Exception ignored) { }
+    }
+
+    private void post(String json) {
+        main.post(() -> { JavaScriptReplyProxy p = proxy; if (p != null) try { p.postMessage(json); } catch (Exception ignored) { } });
     }
 
     /* ---------------- permissions ---------------- */
@@ -166,15 +205,7 @@ public class Bridge {
     }
 
     /* ---------------- entry point ---------------- */
-    @JavascriptInterface
-    public boolean available() { return trusted(); }
-
-    @JavascriptInterface
-    public void call(String id, String method, String argsJson) {
-        if (!trusted()) { fail(id, "untrusted_page"); return; }
-        final JSONObject a;
-        try { a = new JSONObject(argsJson == null || argsJson.isEmpty() ? "{}" : argsJson); }
-        catch (Exception e) { fail(id, "bad_args"); return; }
+    private void dispatch(String id, String method, JSONObject a) {
         try {
             switch (method) {
                 case "status": reply(id, status()); break;
@@ -186,26 +217,28 @@ public class Bridge {
                     break;
                 }
                 case "contacts": need(id, new String[]{"contacts"}, () -> reply(id, contacts(a.optString("q"), a.optInt("limit", 20)))); break;
-                case "call": need(id, new String[]{"call"}, () -> main.post(() -> {
+                case "call": need(id, new String[]{"call"}, () -> confirm(id, "Call " + a.optString("name", a.optString("number")) + "?",
+                        a.optString("number"), "Call", () -> main.post(() -> {
                     try {
                         act.startActivity(new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(a.optString("number")))));
                         reply(id, "calling");
                     } catch (Exception e) { fail(id, e.getMessage()); }
-                })); break;
+                }))); break;
                 case "dial": main.post(() -> {
                     try { act.startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(a.optString("number"))))); reply(id, "dialer"); }
                     catch (Exception e) { fail(id, e.getMessage()); }
                 }); break;
                 case "calllog": need(id, new String[]{"calllog"}, () -> reply(id, callLog(a.optInt("limit", 10), a.optString("type")))); break;
                 case "sms": need(id, new String[]{"sms"}, () -> reply(id, sms(a.optInt("limit", 10), a.optString("q"), a.optLong("since", 0)))); break;
-                case "smsSend": need(id, new String[]{"smssend"}, () -> {
+                case "smsSend": need(id, new String[]{"smssend"}, () -> confirm(id, "Send SMS to " + a.optString("name", a.optString("number")) + "?",
+                        a.optString("number") + "\n\n" + a.optString("text"), "Send", () -> {
                     try {
                         SmsManager sm = Build.VERSION.SDK_INT >= 31 ? act.getSystemService(SmsManager.class) : SmsManager.getDefault();
                         ArrayList<String> parts = sm.divideMessage(a.optString("text"));
                         sm.sendMultipartTextMessage(a.optString("number"), null, parts, null, null);
                         reply(id, "sent");
                     } catch (Exception e) { fail(id, e.getMessage()); }
-                }); break;
+                })); break;
                 case "alarm": main.post(() -> {
                     try {
                         Intent i = new Intent(AlarmClock.ACTION_SET_ALARM)
@@ -229,7 +262,9 @@ public class Bridge {
                         reply(id, "timer_set");
                     } catch (Exception e) { fail(id, e.getMessage()); }
                 }); break;
-                case "calAdd": need(id, new String[]{"calendar"}, () -> reply(id, calAdd(a))); break;
+                case "calAdd": need(id, new String[]{"calendar"}, () -> confirm(id, "Add to calendar?",
+                        a.optString("title", "Event") + "\n" + java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(a.optLong("start"))), "Add",
+                        () -> reply(id, calAdd(a)))); break;
                 case "calList": need(id, new String[]{"calendar"}, () -> reply(id, calList(a.optLong("from"), a.optLong("to")))); break;
                 case "remind": need(id, new String[]{"notify"}, () -> {
                     ReminderReceiver.schedule(act, a.optString("rid"), a.optLong("at"), a.optString("title", "HUNTER reminder"), a.optString("text"));

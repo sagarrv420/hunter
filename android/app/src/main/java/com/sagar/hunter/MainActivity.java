@@ -14,10 +14,15 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.graphics.Bitmap;
 
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import java.util.Collections;
+
 /** HUNTER: a WebView shell around https://sagarrv420.github.io/hunter/ with a phone bridge. */
 public class MainActivity extends Activity {
-static final String HOME = "https://hunter-web.pages.dev/";
-static final String HOST = "hunter-web.pages.dev";
+    static final String HOME = "https://hunter-web.pages.dev/";
+    static final String HOST = "hunter-web.pages.dev";
     static final int FILE_REQ = 4242;
 
     WebView web;
@@ -44,7 +49,10 @@ static final String HOST = "hunter-web.pages.dev";
         s.setUserAgentString(s.getUserAgentString() + " HUNTERApp/1");
 
         bridge = new Bridge(this, web);
-        web.addJavascriptInterface(bridge, "HunterPhone");
+        // Phone bridge: only pages from https://HOST (main frame) can use it. No bridge at all on old WebViews.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "HunterPhone", Collections.singleton("https://" + HOST), bridge);
+        }
 
         web.setWebViewClient(new WebViewClient() {
             @Override

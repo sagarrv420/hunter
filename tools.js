@@ -8,9 +8,9 @@ const loadScript = (src) => new Promise((res, rej) => {
   if (document.querySelector('script[src="' + src + '"]')) return res();
   const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("Could not load " + src)); document.head.appendChild(s);
 });
-const XLSX_SRC = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
-const PDF_SRC = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
-const PDF_WORKER = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+const XLSX_SRC = "vendor/xlsx-0.20.3.full.min.js";  // self-hosted copy, checked against the official file
+const PDF_SRC = "vendor/pdf-3.11.174.min.js";
+const PDF_WORKER = "vendor/pdf-3.11.174.worker.min.js";
 function pickFile(accept, capture){
   return new Promise(res => {
     const i = document.createElement("input"); i.type = "file"; i.accept = accept; if (capture) i.capture = capture;
@@ -171,7 +171,7 @@ const WORK_MODES = {
 };
 window.extraSystem = () => {
   let x = "";
-  if (memory.length) x += " Facts the owner asked you to remember: " + memory.slice(0, 40).map(m => "- " + m.text).join(" ") + ".";
+  if (memory.length && S.memShare !== false) x += " Facts the owner asked you to remember: " + memory.slice(0, 40).map(m => "- " + m.text).join(" ") + ".";
   if (S.workMode && WORK_MODES[S.workMode]) x += " " + WORK_MODES[S.workMode];
   return x;
 };
@@ -392,6 +392,7 @@ function renderTools(){
   if (P === "memory"){
     TV.innerHTML = backBtn + `<div class="panel"><h2>🧠 Memory & Notes</h2>
       <div class="card"><h3>Memory (HUNTER uses these in every chat)</h3>
+        <label class="toggle" style="margin:0 0 8px"><span class="sub">Share memory facts with the AI in chats (cloud AIs like Groq/Gemini see them)</span><input type="checkbox" id="memShare" ${S.memShare !== false ? "checked" : ""}></label>
         <div class="inline" style="margin-top:0"><input id="mNew" placeholder="e.g. My manager is Priya" style="flex:1"><button class="btn primary" data-addmem>Add</button></div>
         <div class="list" style="margin-top:6px">${memory.map(m => `<div class="it"><div class="tx">${esc(m.text)}</div><button class="x" data-delmem="${m.id}">✕</button></div>`).join("") || '<div class="sub">Nothing yet. Say "remember …" in chat.</div>'}</div></div>
       <div class="card" style="margin-top:10px"><h3>Notes</h3>
@@ -498,6 +499,7 @@ function bindTools(){
   });
 
   /* memory & notes */
+  const ms = document.getElementById("memShare"); if (ms) ms.onchange = () => { S.memShare = ms.checked; saveS(); toast(ms.checked ? "Memory shared with AI chats" : "Memory kept private"); };
   on("[data-addmem]", () => { const v = document.getElementById("mNew").value.trim(); if (!v) return; memory.unshift({ id: uid(), text: v, t: Date.now() }); saveMem(); renderTools(); });
   on("[data-delmem]", b => { memory = memory.filter(m => m.id !== b.dataset.delmem); saveMem(); renderTools(); });
   on("[data-addnote]", () => { const v = document.getElementById("nNew").value.trim(); if (!v) return; notes.unshift({ id: uid(), text: v, t: Date.now() }); saveNotes(); renderTools(); });

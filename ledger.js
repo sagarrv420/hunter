@@ -1,0 +1,349 @@
+/* HUNTER Ledger: money in / money out from Gmail (via your own Google Apps Script link) and bank SMS (Android app).
+   Everything is parsed and stored on this device only. Nothing is sent to any AI. */
+"use strict";
+(function(){
+/* ======================= helpers ======================= */
+const DAY = 86400000, MONTHS = 6;
+const inr = n => (n < 0 ? "−" : "") + "₹" + Math.abs(Math.round(n)).toLocaleString("en-IN");
+const title = s => String(s || "").toLowerCase().replace(/\b([a-z])/g, c => c.toUpperCase()).replace(/\b(Upi|Neft|Imps|Atm|Emi|Hp|Sbi|Icici|Hdfc|Ltd|Llp)\b/g, w => w.toUpperCase());
+const amountOf = t => { const m = t.match(/(?:inr|rs\.?|₹)\s*([\d,]*\.?\d+)/i); if (!m) return 0; const v = parseFloat(m[1].replace(/,/g, "")); return v > 0 && v < 1e8 ? v : 0; };
+const acctOf = t => (t.match(/(?:x{2,}|\*{2,})[\sx*-]*(\d{4})\b/i) || t.match(/(?:card|card no\.?|a\/c|acct|account|ending)\s*(?:no\.?\s*)?(?:[x*]+\s*)?(\d{4})\b/i) || [])[1] || "";
+const MAIL_BANKS = [[/icici/, "ICICI"], [/axis/, "Axis"], [/sc\.com|stanchart|standard chartered/, "StanChart"], [/kotak/, "Kotak"], [/indusind/, "IndusInd"], [/hdfc/, "HDFC"], [/sbi/, "SBI"], [/yesbank/, "Yes Bank"], [/idfc/, "IDFC First"], [/federal/, "Federal"], [/aubank/, "AU Bank"],
+  [/razorpay/, "Razorpay"], [/amazonpay|amazon/, "Amazon Pay"], [/pluxee|sodexo/, "Pluxee"], [/paytm/, "Paytm"], [/phonepe/, "PhonePe"], [/jio/, "Jio"], [/cred\.club/, "CRED"]];
+const bankOfMail = f => { const l = String(f || "").toLowerCase(); for (const [re, n] of MAIL_BANKS) if (re.test(l)) return n; return (l.match(/@([a-z0-9-]+)\./) || [])[1] || "Email"; };
+const PLATFORMS = [[/amazon/, "Amazon"], [/flipkart/, "Flipkart"], [/swiggy|instamart/, "Swiggy"], [/zomato|blinkit/, "Zomato / Blinkit"], [/\bjio\b|jiohome|jiofiber|reliance jio/, "Jio"], [/airtel/, "Airtel"], [/\bcred\b/, "CRED"],
+  [/1mg/, "Tata 1mg"], [/myntra/, "Myntra"], [/\buber\b/, "Uber"], [/\bola\b/, "Ola"], [/rapido/, "Rapido"], [/irctc/, "IRCTC"], [/bigbasket/, "BigBasket"], [/zepto/, "Zepto"], [/netflix/, "Netflix"], [/spotify/, "Spotify"],
+  [/youtube/, "YouTube"], [/google/, "Google"], [/apple/, "Apple"], [/makemytrip|mmt/, "MakeMyTrip"], [/bookmyshow/, "BookMyShow"], [/nykaa/, "Nykaa"], [/ajio/, "AJIO"], [/meesho/, "Meesho"], [/dmart|avenue supermart/, "DMart"],
+  [/paytm/, "Paytm"], [/phonepe/, "PhonePe"], [/pluxee|sodexo/, "Pluxee"], [/apollo/, "Apollo"], [/decathlon/, "Decathlon"], [/croma/, "Croma"], [/reliance digital/, "Reliance Digital"], [/starbucks/, "Starbucks"]];
+const platformOf = raw => {
+  const l = String(raw || "").toLowerCase();
+  for (const [re, n] of PLATFORMS) if (re.test(l)) return n;
+  const c = String(raw || "").replace(/\b(private|pvt|limited|ltd|llp|india|e ?commerce|technologies|solutions|services|payments?)\b\.?/gi, " ").replace(/[^A-Za-z0-9&' ]/g, " ").replace(/\s+/g, " ").trim();
+  return c ? title(c.split(" ").slice(0, 3).join(" ")) : "Other";
+};
+const CATS = [
+  ["Food", /swiggy|zomato|domino|pizza|kfc|mcdonald|burger|restaurant|cafe|eatsure|starbucks|bakery|food/],
+  ["Groceries", /bigbasket|blinkit|zepto|dmart|jiomart|instamart|supermarket|grocer/],
+  ["Shopping", /amazon|flipkart|myntra|ajio|meesho|nykaa|tata ?cliq|croma|reliance digital|decathlon|ikea/],
+  ["Travel", /uber|\bola\b|rapido|irctc|redbus|makemytrip|goibibo|indigo|air ?india|akasa|metro|fastag|toll|cleartrip/],
+  ["Fuel", /petrol|fuel|hpcl|bpcl|iocl|indian oil|nayara/],
+  ["Bills & recharge", /airtel|\bjio\b|vodafone|\bvi\b|bsnl|electricity|bescom|water|broadband|fiber|recharge|dth|bill ?pay|billdesk/],
+  ["Entertainment", /netflix|hotstar|prime video|spotify|bookmyshow|pvr|inox|youtube|zee5|sonyliv|steam/],
+  ["Health", /pharm|apollo|medplus|1mg|netmeds|hospital|clinic|diagnostic|practo/],
+  ["EMI & investments", /\bemi\b|loan|insurance|\blic\b|premium|\bsip\b|mutual fund|zerodha|groww/],
+  ["Rent & CRED", /\bcred\b|rent/],
+  ["Cash", /\batm\b|cash withdrawal/]
+];
+const catOf = (type, hay) => {
+  hay = String(hay).toLowerCase();
+  if (type === "transfer") return "Card bills";
+  if (type === "credit") return /refund/.test(hay) ? "Refunds" : /pluxee|meal/.test(hay) ? "Meal card" : /salary/.test(hay) ? "Salary" : "Money received";
+  for (const [n, re] of CATS) if (re.test(hay)) return n;
+  return /\bupi\b|vpa|@/.test(hay) ? "UPI transfers" : /neft|imps|rtgs|destination account|transfer/.test(hay) ? "Bank transfers" : "Other";
+};
+
+/* ======================= Gmail parser ======================= */
+function parseMail(m){
+  const T = String((m.subject || "") + " | " + (m.text || "")).replace(/\s+/g, " ");
+  const L = T.toLowerCase(), S = String(m.subject || "").toLowerCase();
+  if (/statement|e-?statement|emis? starting|diamonds|upcoming payment|will be (debited|charged)|\botp\b|one time password|pledge|kyc|reward points|offer|newsletter|password|login alert|return of /.test(S)) return null;
+  const amount = amountOf(/spent|transaction of|for inr|refund of/.test(L) ? T.slice(Math.max(0, L.search(/spent|transaction of|for inr|refund of|paid successfully/) - 20)) : T) || amountOf(T);
+  if (!amount) return null;
+  const bank = bankOfMail(m.from), acct = acctOf(T);
+  let type = null, merchant = "";
+  if (/payment received on your .{0,30}credit card|payment confirmation on your .{0,30}credit card|card payment received|towards your .{0,30}credit card|received payment of .{0,40}credit card|have received payment/.test(L)){ type = "transfer"; merchant = "Card bill payment"; }
+  else if (/payment received for (your )?(jio|airtel)|thank you for (the )?payment of .{0,30}(jio|airtel)/.test(L)){ type = "debit"; merchant = /airtel/.test(L) ? "Airtel" : "Jio"; }
+  else if (/\brefund/.test(L)){
+    if (!/(initiated|processed|credited|added|successful)/.test(L)) return null;
+    type = "credit"; merchant = (T.match(/refund (?:of \S+ )?for ([^|.]+?)(?: is| has| was|\.|\||$)/i) || [])[1] || "Refund";
+  }
+  else if (/credited to (the )?destination account|has been transferred to|sent to .{0,20}account|neft transaction|imps transaction/.test(L) && !/credited to your/.test(L)){
+    type = "debit"; merchant = (T.match(/beneficiary(?: name)?:?\s*([A-Za-z][A-Za-z .]{2,30})/i) || [])[1] || "Bank transfer";
+  }
+  else if (/used for a transaction of|\bspent\b|paid successfully|payment successful|has been debited|debited (from|by|for|with)|purchase of|thank you for using .{0,30}card/.test(L)){
+    type = "debit";
+    merchant = (T.match(/info:\s*([^|]+?)\.?\s+the available/i) || [])[1]
+      || (T.match(/merchant name:?\s*(.+?)\s+(?:axis|date|card|\|)/i) || [])[1]
+      || (S.match(/payment successful for (.+)/) ? m.subject.replace(/payment successful for/i, "").trim() : "")
+      || (T.match(/\b(?:at|to|towards)\s+([A-Za-z][\w&' .-]{2,40}?)(?=\s+(?:on|ref|via|avl|using|from)\b|[.,|])/i) || [])[1]
+      || (bank + " card spend");
+  }
+  else if (/has been credited|successfully loaded with|credited to your|deposited|salary|you have received/.test(L)){
+    type = "credit"; merchant = /pluxee|meal card/.test(L) ? "Pluxee meal card" : (T.match(/(?:from|by)\s+([A-Za-z][A-Za-z .]{2,30}?)(?=\s+(?:on|ref|via)\b|[.,|])/i) || [])[1] || bank + " credit";
+  }
+  else return null;
+  merchant = String(merchant).replace(/\s+/g, " ").trim().slice(0, 50);
+  const platform = type === "transfer" ? "Card bills" : / card spend$/i.test(merchant) ? bank + " card (no shop name)" : platformOf(merchant);
+  return { id: "g:" + m.id, src: "Gmail", amount, type, merchant: title(merchant), platform, cat: catOf(type, (merchant + " " + L)), bank, acct, date: m.date };
+}
+
+/* ======================= SMS parser ======================= */
+const SMS_BANKS = { HDFCBK: "HDFC", HDFCBN: "HDFC", ICICIB: "ICICI", ICICIT: "ICICI", SBIINB: "SBI", SBIUPI: "SBI", SBICRD: "SBI Card", ATMSBI: "SBI", AXISBK: "Axis", KOTAKB: "Kotak", PAYTMB: "Paytm", IDFCFB: "IDFC First", YESBNK: "Yes Bank", PNBSMS: "PNB", BOBTXN: "Bank of Baroda", CANBNK: "Canara", UNIONB: "Union Bank", INDBNK: "Indian Bank", AUBANK: "AU Bank", FEDBNK: "Federal", AMEXIN: "Amex", SCBANK: "StanChart", INDUSB: "IndusInd", IDBIBK: "IDBI" };
+const bankOfSms = f => { const c = String(f || "").toUpperCase().replace(/^[A-Z]{2}-/, "").replace(/-[A-Z]$/, ""); return SMS_BANKS[c] || c; };
+function parseSms(s){
+  const body = s.body || "", l = body.toLowerCase(), from = s.from || "";
+  if (!/[A-Za-z]/.test(from) || /^\+?\d[\d\s-]{6,}$/.test(from)) return null;
+  if (/\b(otp|one time password|verification code)\b/.test(l)) return null;
+  if (/\b(is due|due on|due date|payment due|min(imum)? amt due|requested|request(ed)? money|collect request|declined|failed|unsuccessful|will be debited|to be debited|offer|cashback up ?to|pre-?approved|apply now|statement)\b/.test(l)) return null;
+  const am = body.match(/(?:rs\.?|inr|₹)\s*([\d,]*\.?\d+)/i) || body.match(/\b(?:debited|credited|paid|spent|sent)\s+(?:by|for|with|of)?\s*([\d,]+(?:\.\d{1,2})?)\b/i);
+  if (!am) return null;
+  const amount = parseFloat(am[1].replace(/,/g, "")); if (!(amount > 0) || amount > 1e8) return null;
+  let type = null;
+  if (/payment (of .{0,25})?(has been )?received .{0,40}(credit )?card|received .{0,30}towards your .{0,20}card|card (bill|dues) (payment )?received|payment .{0,20}credited to your .{0,15}card/.test(l)) type = "transfer";
+  else {
+    const deb = l.search(/\b(debited|spent|paid|sent|withdrawn|purchase|txn of|used for|charged|deducted|transferred to|payment of)\b/);
+    const cre = l.search(/\b(credited|received|deposited|refund(ed)?)\b/);
+    if (deb >= 0 && (cre < 0 || deb < cre)) type = "debit"; else if (cre >= 0) type = "credit"; else return null;
+  }
+  let merchant = "";
+  const vpa = body.match(/(?:to|from|vpa)\s+([a-z0-9._-]{3,}@[a-z]{2,})/i);
+  if (vpa) merchant = vpa[1].split("@")[0].replace(/[._-]+/g, " ");
+  const stop = /^(rs|inr|a\/?c|ac|acct|account|your|card|bank|you|date|the|upi|neft|imps)\b/i;
+  for (const mm of body.matchAll(/\b(?:at|to|towards|for|by|from|info:?)\s+([A-Za-z][A-Za-z0-9&'._\- ]{2,38}?)(?=\s+(?:on|ref|refno|upi|via|avl|avbl|if|thru|using|from|txn|dated|not)\b|[.,;(]|\s*$)/gi)){
+    const c = mm[1].trim().replace(/^(neft|imps|rtgs|upi)\s+/i, "");
+    if (c.length >= 3 && !stop.test(c) && !/^\d/.test(c)){ merchant = c; break; }
+  }
+  merchant = merchant.replace(/\b(a\/c|ac|xx+\d*)\b.*$/i, "").replace(/\s+/g, " ").trim();
+  if (type === "transfer") merchant = "Card bill payment";
+  if (!merchant) merchant = type === "credit" ? "Money received" : "Other";
+  const platform = type === "transfer" ? "Card bills" : platformOf(merchant);
+  return { id: "s:" + s.date + ":" + amount, src: "SMS", amount, type, merchant: title(merchant), platform, cat: catOf(type, (merchant + " " + l)), bank: bankOfSms(from), acct: (body.match(/(?:a\/c|ac|acct|account|card)[^\d]{0,14}(\d{3,4})\b/i) || [])[1] || "", date: s.date };
+}
+window.__ledgerParse = { mail: parseMail, sms: parseSms };
+
+/* ======================= merge & dedupe ======================= */
+const generic = t => /^(other|card bill payment|money received|refund)$/i.test(t.merchant) || / spend$| credit$/i.test(t.merchant) || t.platform === "Other";
+function mergeAll(lists){
+  const all = [].concat(...lists).filter(Boolean).sort((a, b) => a.date - b.date);
+  const out = [];
+  for (const t of all){
+    const twin = out.find(o => o.type === t.type && Math.abs(o.amount - t.amount) <= 1 && Math.abs(o.date - t.date) <= 3 * 3600000 && o.src !== t.src + "-");
+    if (twin){
+      // same payment seen twice (e.g. card alert + Razorpay receipt, or email + SMS): keep one, best details
+      if (generic(twin) && !generic(t)){ twin.merchant = t.merchant; twin.platform = t.platform; twin.cat = t.cat; }
+      if (!twin.acct && t.acct) twin.acct = t.acct;
+      if (/Razorpay|Amazon Pay|Email/.test(twin.bank) && !/Razorpay|Amazon Pay|Email/.test(t.bank)) twin.bank = t.bank;
+      twin.seen = (twin.seen || [twin.src]).concat(t.src);
+      continue;
+    }
+    out.push(Object.assign({}, t));
+  }
+  return out.sort((a, b) => b.date - a.date);
+}
+
+/* ======================= data loading ======================= */
+S.gmail = S.gmail || [];
+const mailCacheKey = a => "hunter.mail." + a;
+let smsTx = [], status = { loading: false, msg: "", errors: [] }, LEDGER = [];
+async function syncMail(acc){
+  const c = LS.get(mailCacheKey(acc.a), { last: 0, tx: [] });
+  let since = c.last || 0, rounds = 0;
+  while (rounds++ < 4){
+    const r = await (await fetch(acc.u + "?key=" + encodeURIComponent(acc.k) + "&since=" + since)).json();
+    if (!r.ok) throw new Error(r.error || "Gmail link error");
+    const map = new Map(c.tx.map(t => [t.id, t]));
+    for (const m of r.items){ const t = parseMail(m); if (t) map.set(t.id, t); }
+    c.tx = [...map.values()].filter(t => t.date > Date.now() - 200 * DAY);
+    c.last = Math.max(c.last || 0, ...r.items.map(m => m.date), Date.now() - 60000);
+    if (!r.more) break;
+    since = c.last;
+  }
+  LS.set(mailCacheKey(acc.a), c);
+  return c.tx;
+}
+async function loadAll(force){
+  if (status.loading) return;
+  status = { loading: true, msg: "Updating…", errors: [] }; paint();
+  const lists = [];
+  for (const acc of S.gmail){
+    const cached = LS.get(mailCacheKey(acc.a), { last: 0, tx: [] }).tx;
+    try{ lists.push((force || !cached.length || Date.now() - (LS.get(mailCacheKey(acc.a), {}).last || 0) > 30 * 60000) ? await syncMail(acc) : cached); }
+    catch(e){ lists.push(cached); status.errors.push(acc.a + ": " + e.message); }
+  }
+  if (typeof NATIVE !== "undefined" && NATIVE){
+    try{
+      const since = new Date(); since.setMonth(since.getMonth() - MONTHS); since.setDate(1); since.setHours(0, 0, 0, 0);
+      smsTx = (await hp("sms", { limit: 6000, since: since.getTime() })).map(parseSms).filter(Boolean);
+    }catch(e){ if (e.message === "permission_denied") status.errors.push("SMS: permission needed"); }
+    lists.push(smsTx);
+  }
+  LEDGER = mergeAll(lists);
+  status.loading = false; status.at = Date.now(); paint();
+}
+
+/* ======================= UI ======================= */
+const box = document.createElement("div"); box.id = "ledgerBox";
+document.getElementById("dashView").prepend(box);
+document.head.insertAdjacentHTML("beforeend", `<style>
+#ledgerBox{margin-bottom:12px;--out:#f47230;--in:#257de0}
+:root[data-theme="dark"] #ledgerBox{--out:#e76624;--in:#338ced}
+.lg-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.lg-tile{background:var(--panel2);border-radius:14px;padding:11px 12px}
+.lg-tile .k{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.lg-tile .v{font:700 21px var(--head);margin-top:2px;font-variant-numeric:tabular-nums}
+.sw{width:10px;height:10px;border-radius:3px;display:inline-block}
+.lg-legend{display:flex;gap:14px;font-size:12.5px;color:var(--muted);margin:2px 0 8px}
+.lg-legend span{display:flex;align-items:center;gap:6px}
+.lg-months{display:flex;align-items:flex-end;gap:10px;height:150px;border-bottom:1px solid var(--line);padding:0 2px}
+.lg-month{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;border:0;background:none;padding:0;color:var(--text)}
+.lg-month .bars{flex:1;display:flex;align-items:flex-end;justify-content:center;gap:2px}
+.lg-month .bars i{display:block;width:42%;max-width:20px;border-radius:4px 4px 0 0;min-height:2px}
+.lg-month.sel .bars{background:var(--soft);border-radius:8px 8px 0 0}
+.lg-mlbl{display:flex;gap:10px;padding:5px 2px 0}.lg-mlbl span{flex:1;text-align:center;font-size:11.5px;color:var(--muted)}
+.lg-cap{font-size:13px;color:var(--muted);min-height:18px;margin-top:6px}
+.lg-row{display:flex;align-items:center;gap:10px;padding:7px 0;width:100%;background:none;border:0;color:var(--text);text-align:left;font:inherit}
+.lg-row .lbl{width:112px;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lg-row .trk{flex:1;height:12px;border-radius:0 6px 6px 0;background:var(--panel2);overflow:hidden}
+.lg-row .trk i{display:block;height:100%;border-radius:0 6px 6px 0;background:var(--out)}
+.lg-row .amt{width:96px;text-align:right;font-size:13.5px;font-variant-numeric:tabular-nums}
+.lg-row .pct{width:38px;text-align:right;font-size:12px;color:var(--muted)}
+.lg-row.on .lbl{font-weight:700}
+.lg-tools{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.lg-tools input{flex:1;padding:9px 12px;border-radius:12px}
+.lg-day{font:600 12.5px var(--head);color:var(--muted);padding:12px 0 4px;border-bottom:1px solid var(--line)}
+.lg-tx{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.lg-tx b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lg-tx .v{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:6px;justify-content:flex-end}
+.lg-tx .s{font-size:12px;color:var(--muted);grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+.lg-tag{background:var(--soft);padding:1px 8px;border-radius:9px}
+.lg-empty{padding:16px 0;color:var(--muted);font-size:14px}
+</style>`);
+
+let view = { period: "6m", month: null, filter: "all", platform: null, cat: null, q: "", show: 40 };
+const monthKey = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+const monthLbl = k => new Date(k + "-01T12:00:00").toLocaleDateString([], { month: "short" });
+function periodRange(){
+  const now = new Date();
+  if (view.period === "this") return [new Date(now.getFullYear(), now.getMonth(), 1).getTime(), Date.now() + 1];
+  if (view.period === "last") return [new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime(), new Date(now.getFullYear(), now.getMonth(), 1).getTime()];
+  return [new Date(now.getFullYear(), now.getMonth() - (MONTHS - 1), 1).getTime(), Date.now() + 1];
+}
+function bars(entries, total, attr, on){
+  const max = entries.length ? entries[0][1] : 1;
+  return entries.map(([k, v]) => `<button class="lg-row ${on === k ? "on" : ""}" ${attr}="${esc(k)}"><span class="lbl">${esc(k)}</span><span class="trk"><i style="width:${Math.max(2, v / max * 100)}%"></i></span><span class="amt">${inr(v)}</span><span class="pct">${total ? Math.round(v / total * 100) + "%" : ""}</span></button>`).join("");
+}
+function paint(){
+  const connected = S.gmail.length > 0, native = typeof NATIVE !== "undefined" && NATIVE;
+  if (!connected && !native){
+    box.innerHTML = `<div class="card"><h3>Ledger</h3><div class="sub">See money in and out, where you spend most, and every transaction, from your Gmail bank emails and (in the Android app) bank SMS.</div>
+      <div class="inline"><button class="btn primary" id="lgConnect">Connect Gmail</button></div></div>`;
+    box.querySelector("#lgConnect").onclick = () => { document.getElementById("gearBtn").click(); setTimeout(() => document.getElementById("gmailCard").scrollIntoView({ behavior: "smooth" }), 150); };
+    return;
+  }
+  const [a, b] = periodRange();
+  let inP = LEDGER.filter(t => t.date >= a && t.date < b);
+  if (view.month) inP = inP.filter(t => monthKey(t.date) === view.month);
+  const out = inP.filter(t => t.type === "debit"), inn = inP.filter(t => t.type === "credit"), bills = inP.filter(t => t.type === "transfer");
+  const sum = l => l.reduce((s, t) => s + t.amount, 0);
+  const tOut = sum(out), tIn = sum(inn), tBills = sum(bills);
+  // monthly
+  const mk = []; { const d = new Date(a); d.setDate(1); while (d.getTime() < b){ mk.push(monthKey(d)); d.setMonth(d.getMonth() + 1); } }
+  const mOut = {}, mIn = {}; LEDGER.filter(t => t.date >= a && t.date < b).forEach(t => { const k = monthKey(t.date); if (t.type === "debit") mOut[k] = (mOut[k] || 0) + t.amount; if (t.type === "credit") mIn[k] = (mIn[k] || 0) + t.amount; });
+  const mMax = Math.max(1, ...mk.map(k => Math.max(mOut[k] || 0, mIn[k] || 0)));
+  // groupings (spend only)
+  const group = f => Object.entries(out.reduce((o, t) => (o[f(t)] = (o[f(t)] || 0) + t.amount, o), {})).sort((x, y) => y[1] - x[1]);
+  let plats = group(t => t.platform); if (plats.length > 9){ const rest = plats.slice(8).reduce((s, x) => s + x[1], 0); plats = plats.slice(0, 8).concat([["Others", rest]]); }
+  const cats = group(t => t.cat), srcs = group(t => t.bank + (t.acct ? " ··" + t.acct : ""));
+  // ledger list
+  let list = inP;
+  if (view.filter === "out") list = out; else if (view.filter === "in") list = inn; else if (view.filter === "bills") list = bills;
+  if (view.platform) list = list.filter(t => view.platform === "Others" ? !plats.slice(0, 8).some(p => p[0] === t.platform) : t.platform === view.platform);
+  if (view.cat) list = list.filter(t => t.cat === view.cat);
+  if (view.q){ const q = view.q.toLowerCase(); list = list.filter(t => (t.merchant + " " + t.platform + " " + t.bank + " " + t.cat + " " + t.amount).toLowerCase().includes(q)); }
+  const P = { "6m": "6 months", this: "This month", last: "Last month" };
+  let lastDay = "";
+  const rows = list.slice(0, view.show).map(t => {
+    const day = new Date(t.date).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: new Date(t.date).getFullYear() !== new Date().getFullYear() ? "numeric" : undefined });
+    const head = day !== lastDay ? `<div class="lg-day">${day}</div>` : ""; lastDay = day;
+    const sign = t.type === "credit" ? "+" : t.type === "transfer" ? "" : "−";
+    const sw = t.type === "credit" ? "var(--in)" : t.type === "transfer" ? "var(--muted)" : "var(--out)";
+    return head + `<div class="lg-tx"><b>${esc(t.platform !== "Other" && t.platform !== t.merchant && t.type !== "transfer" ? t.platform + " · " + t.merchant : t.merchant)}</b><span class="v"><i class="sw" style="background:${sw}"></i>${sign}${inr(t.amount)}</span>
+      <span class="s"><span class="lg-tag">${esc(t.cat)}</span><span>${esc(t.bank)}${t.acct ? " ··" + esc(t.acct) : ""}</span><span>${new Date(t.date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span><span>via ${esc((t.seen || [t.src]).filter((v, i, x) => x.indexOf(v) === i).join(" + "))}</span></span></div>`;
+  }).join("");
+  const filtersOn = view.platform || view.cat || view.q || view.filter !== "all" || view.month;
+  box.innerHTML = `
+  <div class="card">
+    <div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0;flex:1">Ledger</h3><button class="btn" id="lgRefresh">${status.loading ? "Updating…" : "Refresh"}</button></div>
+    <div class="sub" style="margin:4px 0 10px">${[S.gmail.length ? S.gmail.length + " Gmail account" + (S.gmail.length > 1 ? "s" : "") : "", native ? "bank SMS" : ""].filter(Boolean).join(" + ")}${status.at ? " · updated " + new Date(status.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}${status.errors.length ? `<br><span style="color:var(--bad)">${esc(status.errors.join(" · "))}</span>` : ""}</div>
+    <div class="seg" id="lgSeg">${Object.entries(P).map(([k, v]) => `<button data-p="${k}" class="${view.period === k ? "on" : ""}">${v}</button>`).join("")}</div>
+    <div class="lg-tiles">
+      <div class="lg-tile"><div class="k"><i class="sw" style="background:var(--out)"></i>Money out</div><div class="v">${inr(tOut)}</div><div class="sub">${out.length} payments</div></div>
+      <div class="lg-tile"><div class="k"><i class="sw" style="background:var(--in)"></i>Money in</div><div class="v">${inr(tIn)}</div><div class="sub">${inn.length} credits</div></div>
+      <div class="lg-tile"><div class="k">Net</div><div class="v">${inr(tIn - tOut)}</div><div class="sub">${tIn - tOut >= 0 ? "more in than out" : "more out than in"}</div></div>
+      <div class="lg-tile"><div class="k">Card bills paid</div><div class="v">${inr(tBills)}</div><div class="sub">not counted as spend</div></div>
+    </div>
+    ${view.month ? `<div class="hint">Showing ${new Date(view.month + "-01T12:00:00").toLocaleDateString([], { month: "long", year: "numeric" })} only.</div>` : ""}
+  </div>
+  ${mk.length > 1 ? `<div class="card" style="margin-top:10px"><h3>Money in vs out by month</h3>
+    <div class="lg-legend"><span><i class="sw" style="background:var(--out)"></i>Out</span><span><i class="sw" style="background:var(--in)"></i>In</span></div>
+    <div class="lg-months">${mk.map(k => `<button class="lg-month ${view.month === k ? "sel" : ""}" data-m="${k}" aria-label="${monthLbl(k)}: out ${inr(mOut[k] || 0)}, in ${inr(mIn[k] || 0)}"><span class="bars"><i style="height:${(mOut[k] || 0) / mMax * 100}%;background:var(--out)"></i><i style="height:${(mIn[k] || 0) / mMax * 100}%;background:var(--in)"></i></span></button>`).join("")}</div>
+    <div class="lg-mlbl">${mk.map(k => `<span>${monthLbl(k)}</span>`).join("")}</div>
+    <div class="lg-cap">${view.month ? monthLbl(view.month) + ": out " + inr(mOut[view.month] || 0) + " · in " + inr(mIn[view.month] || 0) + " · tap again for all months" : "Tap a month to see just that month"}</div></div>` : ""}
+  ${plats.length ? `<div class="card" style="margin-top:10px"><h3>Where you spend most</h3>${bars(plats, tOut, "data-pl", view.platform)}<div class="hint">Share of money out. Tap a platform to see its payments.</div></div>` : ""}
+  ${cats.length ? `<div class="card" style="margin-top:10px"><h3>By category</h3>${bars(cats, tOut, "data-ct", view.cat)}</div>` : ""}
+  ${srcs.length ? `<div class="card" style="margin-top:10px"><h3>By card or account</h3>${bars(srcs, tOut, "data-src", null)}</div>` : ""}
+  <div class="card" style="margin-top:10px">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><h3 style="margin:0;flex:1">Transactions</h3><button class="btn" id="lgCsv">Export CSV</button></div>
+    <div class="lg-tools"><input id="lgQ" placeholder="Search: Swiggy, 500, ICICI…" value="${esc(view.q)}"></div>
+    <div class="seg" id="lgF">${[["all", "All"], ["out", "Out"], ["in", "In"], ["bills", "Card bills"]].map(([k, v]) => `<button data-f="${k}" class="${view.filter === k ? "on" : ""}">${v}</button>`).join("")}</div>
+    ${filtersOn ? `<div class="inline"><span class="sub" style="flex:1">${list.length} transactions · ${[view.platform, view.cat].filter(Boolean).map(esc).join(", ")}</span><button class="btn" id="lgClear">Clear filters</button></div>` : ""}
+    <div>${rows || `<div class="lg-empty">${status.loading ? "Reading your transactions…" : "No transactions for this view."}</div>`}</div>
+    ${list.length > view.show ? `<div class="inline"><button class="btn" id="lgMore">Show more (${list.length - view.show} left)</button></div>` : ""}
+    <div class="hint">🔒 Read from your Gmail and SMS on this phone only. Nothing is sent to any AI. Same payment seen in two places is counted once.</div>
+  </div>`;
+  const $b = s => box.querySelector(s);
+  $b("#lgRefresh").onclick = () => loadAll(true);
+  box.querySelectorAll("#lgSeg button").forEach(x => x.onclick = () => { view.period = x.dataset.p; view.month = null; paint(); });
+  box.querySelectorAll("[data-m]").forEach(x => x.onclick = () => { view.month = view.month === x.dataset.m ? null : x.dataset.m; paint(); });
+  box.querySelectorAll("[data-pl]").forEach(x => x.onclick = () => { view.platform = view.platform === x.dataset.pl ? null : x.dataset.pl; view.filter = "out"; paint(); $b(".lg-tools").scrollIntoView({ behavior: "smooth", block: "start" }); });
+  box.querySelectorAll("[data-ct]").forEach(x => x.onclick = () => { view.cat = view.cat === x.dataset.ct ? null : x.dataset.ct; view.filter = "out"; paint(); });
+  box.querySelectorAll("#lgF button").forEach(x => x.onclick = () => { view.filter = x.dataset.f; paint(); });
+  const q = $b("#lgQ"); q.oninput = () => { view.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { const pos = q.selectionStart; paint(); const n = $b("#lgQ"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
+  const cl = $b("#lgClear"); if (cl) cl.onclick = () => { Object.assign(view, { filter: "all", platform: null, cat: null, q: "", month: null }); paint(); };
+  const mo = $b("#lgMore"); if (mo) mo.onclick = () => { view.show += 60; paint(); };
+  $b("#lgCsv").onclick = () => {
+    const head = ["Date", "Time", "Type", "Amount", "Platform", "Description", "Category", "Bank/Card", "Source"];
+    const csvRows = list.map(t => { const d = new Date(t.date); return [d.toLocaleDateString("en-GB"), d.toLocaleTimeString("en-GB"), t.type === "debit" ? "Out" : t.type === "credit" ? "In" : "Card bill", t.amount.toFixed(2), t.platform, t.merchant, t.cat, t.bank + (t.acct ? " " + t.acct : ""), (t.seen || [t.src]).join("+")]; });
+    const cell = v => { let x = String(v); if (/^[=+\-@\t\r]/.test(x) && !/^-?\d+(\.\d+)?$/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; }; // stops spreadsheet formula tricks
+    const csv = [head].concat(csvRows).map(r => r.map(cell).join(",")).join("\n");
+    downloadBlob(new Blob([csv], { type: "text/csv" }), "hunter-ledger-" + new Date().toISOString().slice(0, 10) + ".csv");
+  };
+}
+
+/* ======================= Settings: Gmail accounts ======================= */
+const setV = document.getElementById("setView");
+const card = document.createElement("div"); card.className = "card"; card.id = "gmailCard"; card.style.marginBottom = "10px";
+const app = setV.querySelector(".card"); app ? app.after(card) : setV.prepend(card);
+function paintSettings(){
+  card.innerHTML = `<h3>Gmail ledger</h3>
+    ${S.gmail.length ? S.gmail.map((g, i) => { const c = LS.get(mailCacheKey(g.a), { last: 0, tx: [] });
+      return `<div class="perm" style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:${i ? "1px solid var(--line)" : "0"}"><span style="flex:1">${esc(g.a)}<div class="sub">${c.tx.length} transactions${c.last ? " · synced " + new Date(c.last).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : ""}</div></span><button class="btn danger" data-rm="${i}">Remove</button></div>`; }).join("")
+      : '<div class="sub">No Gmail account connected yet.</div>'}
+    <label>Add account: paste the code from your HUNTER Gmail link page</label>
+    <input id="gmCode" placeholder="HUNTER-GMAIL:…">
+    <div class="inline"><button class="btn primary" id="gmAdd">Add account</button></div>
+    <div class="res" id="gmRes"></div>
+    <div class="hint">The code comes from the small Google script in your own Google account. Your emails go straight from Google to this phone.</div>`;
+  card.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { const g = S.gmail[+b.dataset.rm]; if (!confirm("Remove " + g.a + " from the ledger?")) return; localStorage.removeItem(mailCacheKey(g.a)); S.gmail.splice(+b.dataset.rm, 1); saveS(); paintSettings(); loadAll(false); });
+  card.querySelector("#gmAdd").onclick = async () => {
+    const res = card.querySelector("#gmRes"), raw = card.querySelector("#gmCode").value.trim().replace(/^HUNTER-GMAIL:/, "").replace(/\s+/g, "");
+    try{
+      const j = JSON.parse(atob(raw.replace(/-/g, "+").replace(/_/g, "/")));
+      if (!j.u || !j.k || !j.a) throw new Error("code is incomplete");
+      res.style.color = "var(--muted)"; res.textContent = "Checking " + j.a + "…";
+      const r = await (await fetch(j.u + "?key=" + encodeURIComponent(j.k) + "&since=" + (Date.now() - 2 * DAY))).json();
+      if (!r.ok) throw new Error(r.error);
+      S.gmail = S.gmail.filter(g => g.a !== j.a).concat([{ u: j.u, k: j.k, a: j.a }]); saveS();
+      res.style.color = "var(--ok)"; res.textContent = "✓ Connected " + j.a + ". Reading 6 months of emails (first time takes 1–3 minutes)…";
+      paintSettings(); await loadAll(true); paintSettings();
+    }catch(e){ res.style.color = "var(--bad)"; res.textContent = "✗ " + (e.message || "That code didn't work. Copy it again from the link page."); }
+  };
+}
+paintSettings();
+
+/* ======================= wire up ======================= */
+LEDGER = mergeAll(S.gmail.map(g => LS.get(mailCacheKey(g.a), { tx: [] }).tx));
+const _refresh = refreshDash;
+refreshDash = function(){ _refresh(); paint(); if (!status.loading && (!status.at || Date.now() - status.at > 5 * 60000)) loadAll(false); };
+paint();
+})();

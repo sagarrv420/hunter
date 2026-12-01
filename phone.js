@@ -3,20 +3,26 @@
    and kept on this phone only. It is never sent to cloud AIs (Groq/Gemini/OpenRouter). Analysis of
    phone data is allowed only with the owner's own laptop brain (AnythingLLM / Ollama). */
 "use strict";
-const NATIVE = !!(window.HunterPhone && window.HunterPhone.available && window.HunterPhone.available());
+/* Android only injects window.HunterPhone into pages from HUNTER's own address (checked by Android, per frame). */
+const HPO = window.HunterPhone;
+const NATIVE = !!(HPO && typeof HPO.postMessage === "function");
 
 /* ---------- bridge ---------- */
 const hpWait = {};
 let hpSeq = 0;
-window.__hpCb = (id, res) => { const w = hpWait[id]; if (!w) return; delete hpWait[id]; res && res.ok ? w.ok(res.data) : w.no(new Error(res ? res.error : "no reply")); };
 const hpListeners = {};
-window.__hpEvt = (type, data) => (hpListeners[type] || []).forEach(f => f(data));
+if (NATIVE) HPO.onmessage = ev => {
+  let m; try { m = JSON.parse(ev.data); } catch { return; }
+  if (m.evt){ (hpListeners[m.evt] || []).forEach(f => f(m.data)); return; }
+  const w = hpWait[m.id]; if (!w) return; delete hpWait[m.id];
+  m.ok ? w.ok(m.data) : w.no(new Error(m.error || "no reply"));
+};
 function hp(method, args){
   return new Promise((ok, no) => {
     if (!NATIVE) return no(new Error("Only in the HUNTER Android app"));
     const id = "hp" + (++hpSeq) + "_" + Date.now();
     hpWait[id] = { ok, no };
-    window.HunterPhone.call(id, method, JSON.stringify(args || {}));
+    HPO.postMessage(JSON.stringify({ id, method, args: args || {} }));
   });
 }
 window.hp = hp;
@@ -30,7 +36,7 @@ async function phonePanel(){
   if (!NATIVE){
     TV.innerHTML = `<button class="back" data-back>‹ Tools</button><div class="panel"><h2>📱 Phone</h2>
       <div class="card"><div class="sub">Phone access (calls, SMS, contacts, alarms, notifications, torch, files) works in the <b>HUNTER Android app</b>, not in Chrome.</div>
-      <div class="inline"><a class="btn primary" style="text-decoration:none" href="https://github.com/sagarrv420/hunter/releases/download/android-latest/hunter.apk">⬇ Download HUNTER app (APK)</a></div>
+      <div class="inline"><a class="btn primary" style="text-decoration:none" href="https://github.com/sagarrv420/hunter/releases/latest/download/hunter.apk">⬇ Download HUNTER app (APK)</a></div>
       <div class="hint">After downloading: open it → allow "Install unknown apps" for Chrome → Install. Before switching, export settings here (Settings → Data → Export) and import them in the app.</div></div></div>`;
     TV.querySelector("[data-back]").onclick = () => openPanel("home");
     return;
@@ -45,7 +51,7 @@ async function phonePanel(){
     <div class="card" style="margin-top:10px"><h3>Permissions</h3>
       ${PERMS.map(([k, l]) => `<div class="perm"><span>${l}</span>${st[k] ? '<b style="color:var(--ok)">✓</b>' : `<button class="btn" data-perm="${k}">Allow</button>`}</div>`).join("")}
       <div class="perm"><span>Read notifications</span>${st.notifAccess ? '<b style="color:var(--ok)">✓</b>' : '<button class="btn" data-notifacc>Open settings</button>'}</div>
-      <div class="hint">🔒 Phone data stays on this phone. Cloud AIs (Groq, Gemini) never receive your SMS, contacts, calls or notifications.</div></div></div>`;
+      <div class="hint">🔒 Phone data stays on this phone. Cloud AIs (Groq, Gemini) never receive your SMS, contacts, calls or notifications. Phone results in Chat delete themselves: OTPs after 15 minutes, everything else after 24 hours. Sending SMS, calling and adding calendar events always show an Android confirmation first.</div></div></div>`;
   TV.querySelector("[data-back]").onclick = () => openPanel("home");
   TV.querySelectorAll("[data-perm]").forEach(b => b.onclick = async () => { try { await hp("perm", { groups: [b.dataset.perm] }); } catch (e) { toast("Not allowed: " + e.message); } phonePanel(); });
   const na = TV.querySelector("[data-notifacc]"); if (na) na.onclick = () => { hp("notifAccess"); toast("Turn on HUNTER, then come back"); };
@@ -97,15 +103,37 @@ if (NATIVE){
   const prevIntercept = window.hunterIntercept;
   window.hunterIntercept = async (text, voice) => {
     try { if (await phoneCommand(text.trim(), voice)) return true; }
-    catch (e) { const last = chat.filter(x => x.role === "user").pop(); phoneOut(last && last.private && last.content === text ? null : text, "⚠️ " + esc(e.message === "permission_denied" ? "Permission not given. Tools → Phone → Allow." : e.message), voice ? "Sorry, that didn't work." : null); return true; }
+    catch (e) {
+      const last = chat.filter(x => x.role === "user").pop(), u = last && last.private && last.content === text ? null : text;
+      if (e.message === "cancelled"){ phoneOut(u, "Cancelled."); return true; }
+      phoneOut(u, "⚠️ " + esc(e.message === "permission_denied" ? "Permission not given. Tools → Phone → Allow." : e.message), voice ? "Sorry, that didn't work." : null); return true;
+    }
     return prevIntercept ? prevIntercept(text, voice) : false;
   };
 }
 
+/* buttons inside phone results (read values from data attributes, never run text as code) */
+document.getElementById("msgs").addEventListener("click", e => {
+  const b = e.target.closest("[data-pa]"); if (!b) return;
+  const v = b.dataset.v || "";
+  if (b.dataset.pa === "copy"){ navigator.clipboard.writeText(v); toast("Copied"); }
+  if (b.dataset.pa === "call" && /^[+\d][\d\s()-]{2,}$/.test(v)) window.hunterIntercept("call " + v);
+  if (b.dataset.pa === "url" && /^https:\/\/maps\.google\.com\//.test(v)) hp("openUrl", { url: v });
+  if (b.dataset.pa === "file" && /^content:\/\//.test(v)) hp("openFile", { uri: v, mime: b.dataset.m || "*/*" });
+});
+
+/* privacy: phone results are deleted from this phone automatically (OTPs after 15 minutes, everything else after 24 hours) */
+function purgePrivate(){
+  const now = Date.now(), before = chat.length;
+  chat = chat.filter(m => !m.private || (now - m.t) < (m.otp ? 15 * 60000 : 24 * 3600000));
+  if (chat.length !== before){ saveChat(); renderChat(); }
+}
+purgePrivate(); setInterval(purgePrivate, 60000);
+
 /* chat output for phone results: private (never sent to AI) */
-function phoneOut(userText, html, say){
-  if (userText) chat.push({ role: "user", content: userText, t: Date.now(), private: true });
-  chat.push({ role: "phone", html, content: "", t: Date.now(), private: true });
+function phoneOut(userText, html, say, otp){
+  if (userText) chat.push({ role: "user", content: userText, t: Date.now(), private: true, otp: !!otp });
+  chat.push({ role: "phone", html, content: "", t: Date.now(), private: true, otp: !!otp });
   saveChat(); renderChat();
   if (say) speak(say);
 }
@@ -159,7 +187,7 @@ async function phoneCommand(t, voice){
     const hit = list.find(s => /\b(otp|code|verification|password)\b/i.test(s.body) && /\b\d{4,8}\b/.test(s.body));
     if (!hit) { phoneOut(t, "No OTP found in your recent SMS.", voice ? "No OTP found." : null); return true; }
     const code = hit.body.match(/\b\d{4,8}\b/)[0];
-    phoneOut(t, `<div class="otp">${code}</div><div class="sub">${esc(hit.from)} · ${ago(hit.date)}</div><div class="sub" style="margin-top:6px">${esc(hit.body.slice(0, 200))}</div><div class="inline"><button class="btn" onclick="navigator.clipboard.writeText('${code}');toast('Copied')">Copy</button></div>`, voice ? "Your OTP is " + code.split("").join(" ") : null);
+    phoneOut(t, `<div class="otp">${code}</div><div class="sub">${esc(hit.from)} · ${ago(hit.date)}</div><div class="sub" style="margin-top:6px">${esc(hit.body.slice(0, 200))}</div><div class="inline"><button class="btn" data-pa="copy" data-v="${code}">Copy</button></div>`, voice ? "Your OTP is " + code.split("").join(" ") : null, true);
     return true;
   }
   // summarise / analyse phone data → laptop brain only
@@ -187,8 +215,7 @@ async function phoneCommand(t, voice){
   if ((m = t.match(/^(?:send\s+(?:a\s+)?(?:text|sms|message)\s+to|text|sms|message)\s+(.+?)\s+(?:saying|that|:|-)\s*(.+)$/i))){
     const who = m[1].trim(), msg = m[2].trim();
     const c = /^[+\d][\d\s-]{5,}$/.test(who) ? { name: who, number: who } : await pickContact(who);
-    if (!(await confirmSheet("Send SMS to " + c.name + "?", c.number + "\n\n" + msg))) { phoneOut(t, "Cancelled."); return true; }
-    await hp("smsSend", { number: c.number, text: msg });
+    await hp("smsSend", { number: c.number, name: c.name, text: msg });   // Android shows its own confirmation
     phoneOut(t, "✅ SMS sent to <b>" + esc(c.name) + "</b>", voice ? "Message sent to " + c.name : null);
     return true;
   }
@@ -204,15 +231,14 @@ async function phoneCommand(t, voice){
   if ((m = l.match(/^(?:call|dial|phone|ring)\s+(.+)$/))){
     const who = m[1].replace(/\b(please|now|on (his|her) (phone|mobile))\b/g, "").trim();
     const c = /^[+\d][\d\s-]{5,}$/.test(who) ? { name: who, number: who } : await pickContact(who);
-    if (!(await confirmSheet("Call " + c.name + "?", c.number))) { phoneOut(t, "Cancelled."); return true; }
-    await hp("call", { number: c.number });
+    await hp("call", { number: c.number, name: c.name });   // Android shows its own confirmation
     phoneOut(t, "📞 Calling <b>" + esc(c.name) + "</b>…");
     return true;
   }
   // contact lookup
   if ((m = l.match(/^(?:what(?:'s| is)\s+|find\s+|show\s+|get\s+)?(.+?)(?:'s|s')\s+(?:number|phone|contact|mobile)$/)) || (m = l.match(/^(?:number|contact|phone number)\s+(?:of|for)\s+(.+)$/))){
     const list = await hp("contacts", { q: m[1].trim(), limit: 10 });
-    phoneOut(t, list.length ? list.map(c => `<div class="it"><b>${esc(c.name)}</b> · ${esc(c.number)} <button class="btn" onclick="hunterIntercept('call ${esc(c.number)}')">Call</button></div>`).join("") : "No contact found.",
+    phoneOut(t, list.length ? list.map(c => `<div class="it"><b>${esc(c.name)}</b> · ${esc(c.number)} <button class="btn" data-pa="call" data-v="${esc(c.number)}">Call</button></div>`).join("") : "No contact found.",
       voice ? (list.length ? list[0].name + ": " + list[0].number.split("").join(" ") : "No contact found.") : null);
     return true;
   }
@@ -255,7 +281,7 @@ async function phoneCommand(t, voice){
   if (/\b(where am i|my location|current location|where i am)\b/.test(l)){
     const g = await hp("location");
     const url = "https://maps.google.com/?q=" + g.lat + "," + g.lon;
-    phoneOut(t, `📍 ${esc(g.address || (g.lat.toFixed(5) + ", " + g.lon.toFixed(5)))}<div class="sub">±${Math.round(g.accuracy)} m</div><div class="inline"><button class="btn" onclick="hp('openUrl',{url:'${url}'})">Open in Maps</button></div>`, voice ? "You are near " + (g.address || "your current location") : null);
+    phoneOut(t, `📍 ${esc(g.address || (g.lat.toFixed(5) + ", " + g.lon.toFixed(5)))}<div class="sub">±${Math.round(g.accuracy)} m</div><div class="inline"><button class="btn" data-pa="url" data-v="${esc(url)}">Open in Maps</button></div>`, voice ? "You are near " + (g.address || "your current location") : null);
     return true;
   }
   // notifications
@@ -282,7 +308,6 @@ async function phoneCommand(t, voice){
     const out = await aiComplete("Now is " + new Date().toString() + ". Extract a calendar event. Reply ONLY JSON {\"title\":\"...\",\"start\":\"YYYY-MM-DDTHH:MM\",\"minutes\":60}. Request: " + t, "Reply with JSON only.");
     const j = JSON.parse(out.match(/\{[\s\S]*\}/)[0]); const start = new Date(j.start).getTime();
     if (isNaN(start)) throw new Error("Couldn't understand the date/time");
-    if (!(await confirmSheet("Add to calendar?", j.title + "\n" + fmtT(start) + " · " + (j.minutes || 60) + " min"))) { phoneOut(t, "Cancelled."); return true; }
     const r = await hp("calAdd", { title: j.title, start, end: start + (j.minutes || 60) * 60000 });
     phoneOut(t, r === "added" ? "🗓 Added <b>" + esc(j.title) + "</b> · " + fmtT(start) + " (15-min reminder)" : "⚠️ " + esc(r), voice ? "Added " + j.title : null);
     return true;
@@ -290,7 +315,7 @@ async function phoneCommand(t, voice){
   // files
   if ((m = l.match(/^(?:find|search|show)\s+(?:my\s+)?(?:file|files|photo|photos|document|documents|pdf|pdfs)\s+(?:named\s+|called\s+)?(.+)$/))){
     const list = await hp("files", { q: m[1], limit: 15 });
-    phoneOut(t, list.length ? list.map(f => `<div class="it">📄 <b>${esc(f.name)}</b> <span class="sub">${Math.round(f.size / 1024)} KB · ${ago(f.date)}</span> <button class="btn" onclick='hp("openFile",{uri:${JSON.stringify(f.uri)},mime:${JSON.stringify(f.mime || "*/*")}})'>Open</button></div>`).join("") : "No files found.");
+    phoneOut(t, list.length ? list.map(f => `<div class="it">📄 <b>${esc(f.name)}</b> <span class="sub">${Math.round(f.size / 1024)} KB · ${ago(f.date)}</span> <button class="btn" data-pa="file" data-v="${esc(f.uri)}" data-m="${esc(f.mime || "*/*")}">Open</button></div>`).join("") : "No files found.");
     return true;
   }
   return false;
