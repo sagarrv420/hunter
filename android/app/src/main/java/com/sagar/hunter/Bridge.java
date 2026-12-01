@@ -322,7 +322,11 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                 case "apps": bg.execute(() -> reply(id, apps())); break;
                 case "openApp": bg.execute(() -> openApp(id, a.optString("name"))); break;
                 case "openUrl": main.post(() -> {
-                    try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(a.optString("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); reply(id, "opened"); }
+                    try {
+                        Uri u = Uri.parse(a.optString("url"));
+                        if (!"https".equals(u.getScheme()) && !"http".equals(u.getScheme())) { fail(id, "not_allowed"); return; }
+                        act.startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); reply(id, "opened");
+                    }
                     catch (Exception e) { fail(id, e.getMessage()); }
                 }); break;
                 case "listen": need(id, new String[]{"mic"}, () -> main.post(() -> listen(id, a.optString("lang", "en-IN")))); break;
@@ -353,7 +357,9 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                 }); break;
                 case "openFile": main.post(() -> {
                     try {
-                        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(a.optString("uri")), a.optString("mime", "*/*"))
+                        Uri fu = Uri.parse(a.optString("uri"));
+                        if (!"content".equals(fu.getScheme()) || act.getPackageName().equals(fu.getAuthority())) { fail(id, "not_allowed"); return; }
+                        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(fu, a.optString("mime", "*/*"))
                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                         act.startActivity(i);
                         reply(id, "opened");
@@ -682,7 +688,8 @@ public class Bridge implements WebViewCompat.WebMessageListener {
 
     /** Saves base64 data to Downloads/HUNTER (or Pictures/HUNTER for images). Returns the content URI. */
     private Uri save(JSONObject a) throws Exception {
-        String name = a.optString("name", "hunter-file");
+        String name = a.optString("name", "hunter-file").replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").replace("..", "_");
+        if (name.isEmpty() || name.startsWith(".")) name = "hunter-file" + name;
         String mime = a.optString("mime", "application/octet-stream");
         byte[] bytes = Base64.decode(a.optString("b64"), Base64.DEFAULT);
         if (Build.VERSION.SDK_INT >= 29) {
