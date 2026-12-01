@@ -306,16 +306,18 @@ input[type=range]{accent-color:var(--brand);padding:0}
     </div>
 
     <div class="card" style="margin-top:10px">
-      <h3>Data</h3>
-      <div class="hint">Keys and chats stay only on this phone (browser storage). Nothing is sent to GitHub.</div>
+      <h3>Backup</h3>
+      <div class="hint">One file with everything: keys, links, chats, memory, notes, tasks and ledger. It is locked with a passphrase you choose, so the file is useless without it. Phone results (OTPs, SMS) are left out. Make one before resetting or flashing your phone.</div>
+      <input id="bkPass" type="password" autocomplete="new-password" placeholder="Backup passphrase (at least 8 characters)">
       <div class="inline">
-        <button class="btn" id="sExport">Export settings</button>
-        <button class="btn" id="sImport">Import settings</button>
+        <button class="btn primary" id="sExport">Back up now</button>
+        <button class="btn" id="sImport">Restore backup</button>
         <button class="btn danger" id="sClear">Clear chat</button>
       </div>
-      <input type="file" id="sFile" accept="application/json" hidden>
+      <div class="res" id="bkRes"></div>
+      <input type="file" id="sFile" accept=".hunter,application/json,application/octet-stream" hidden>
     </div>
-    <div class="sub" style="text-align:center;margin:16px 0">HUNTER · v0.6</div>
+    <div class="sub" style="text-align:center;margin:16px 0">HUNTER · v0.7</div>
   </section>
 </main>
 

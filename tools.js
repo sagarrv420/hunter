@@ -228,7 +228,7 @@ async function scheduleReminder(task){
   if (!S.ntfyTopic || !task.due || task.due < Date.now() + 30000) return;
   try{
     const r = await fetch("https://ntfy.sh/" + encodeURIComponent(S.ntfyTopic), { method: "POST", body: task.text,
-      headers: { Title: "HUNTER reminder", Tags: "alarm_clock", At: String(Math.floor(task.due / 1000)), Click: location.origin + location.pathname } });
+      headers: { Title: "HUNTER reminder", Tags: "alarm_clock", At: String(Math.floor(task.due / 1000)), Click: location.hostname === "appassets.androidplatform.net" ? "https://hunter-web.pages.dev/" : location.origin + location.pathname } });
     const j = await r.json(); task.ntfy = j.id; saveTasks();
   }catch(e){ toast("Reminder not scheduled: " + e.message); }
 }

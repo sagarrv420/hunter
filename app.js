@@ -394,17 +394,64 @@ function bindSettings(){
   $("#sSpeakChat").checked = S.speakChat; $("#sSpeakChat").onchange = e => { S.speakChat = e.target.checked; saveS(); };
   $("#sRate").value = S.rate; $("#sRate").onchange = e => { S.rate = +e.target.value; saveS(); };
   $("#sClear").onclick = () => { if (confirm("Clear all chat messages on this phone?")){ chat = []; saveChat(); renderChat(); toast("Chat cleared"); } };
-  $("#sExport").onclick = () => {
-    if (!confirm("This file contains your API keys and links in plain text. Anyone with the file can use them. Export anyway?")) return;
-    const blob = new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "hunter-settings.json"; a.click();
-    toast("Contains your API keys — keep it private");
-  };
-  $("#sImport").onclick = () => $("#sFile").click();
-  $("#sFile").onchange = async e => {
-    try{ const j = JSON.parse(await e.target.files[0].text()); Object.assign(S, j); saveS(); bindSettings(); refreshDash(); toast("Settings imported"); }
-    catch{ toast("Not a valid settings file"); }
-  };
+  $("#sExport").onclick = () => makeBackup().catch(e => bkSay("✗ " + e.message, false));
+  $("#sImport").onclick = () => { if (bkPass(true)) $("#sFile").click(); };
+  $("#sFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) restoreBackup(f).catch(err => bkSay("✗ " + err.message, false)); };
+}
+
+/* ============ encrypted backup (AES-GCM 256, key from passphrase via PBKDF2-SHA256) ============ */
+const BK_ITER = 310000;
+const b64e = u8 => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+function bkSay(t, ok){ const r = $("#bkRes"); if (r){ r.textContent = t; r.style.color = ok ? "var(--ok)" : "var(--bad)"; } }
+function bkPass(restoring){
+  const p = $("#bkPass").value;
+  if (p.length < 8){ bkSay(restoring ? "Type the backup's passphrase above first." : "Choose a passphrase of at least 8 characters above.", false); $("#bkPass").focus(); return null; }
+  return p;
+}
+async function bkKey(pass, salt, iter){
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+function collectData(){
+  const data = {};
+  for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (k && k.startsWith("hunter.")) data[k] = localStorage.getItem(k); }
+  // phone results (OTP, SMS, contacts…) never leave the phone, not even in a backup
+  if (data["hunter.chat"]) try { data["hunter.chat"] = JSON.stringify(JSON.parse(data["hunter.chat"]).filter(m => !m.private)); } catch {}
+  return data;
+}
+async function makeBackup(){
+  const pass = bkPass(false); if (!pass) return;
+  bkSay("Locking your backup…", true);
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const plain = new TextEncoder().encode(JSON.stringify({ app: "HUNTER", made: Date.now(), data: collectData() }));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await bkKey(pass, salt, BK_ITER), plain));
+  const file = JSON.stringify({ hunterBackup: 1, kdf: "PBKDF2-SHA256", iter: BK_ITER, salt: b64e(salt), iv: b64e(iv), data: b64e(ct) });
+  const name = "hunter-backup-" + new Date().toISOString().slice(0, 10) + ".hunter";
+  await downloadBlob(new Blob([file], { type: "application/octet-stream" }), name);
+  $("#bkPass").value = "";
+  bkSay("✓ Backup saved as " + name + ". Keep the passphrase safe: without it the file can't be opened.", true);
+}
+async function restoreBackup(f){
+  const pass = bkPass(true); if (!pass) return;
+  let j; try { j = JSON.parse(await f.text()); } catch { throw new Error("That isn't a HUNTER backup file."); }
+  let data;
+  if (j && j.hunterBackup === 1){
+    bkSay("Unlocking…", true);
+    try {
+      const key = await bkKey(pass, b64d(j.salt), +j.iter || BK_ITER);
+      const out = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(j.iv) }, key, b64d(j.data))));
+      data = out.data;
+    } catch { throw new Error("Wrong passphrase, or the file is damaged."); }
+  } else if (j && typeof j === "object" && (j.groq || j.anythingllm || j.order)){
+    data = { "hunter.settings": JSON.stringify(Object.assign({}, S, j)) };   // old plain settings export
+  } else throw new Error("That isn't a HUNTER backup file.");
+  if (!data || typeof data !== "object") throw new Error("Backup is empty.");
+  const keys = Object.keys(data).filter(k => k.startsWith("hunter.") && typeof data[k] === "string");
+  if (!confirm("Restore " + keys.length + " items from this backup? It replaces the same items on this phone.")) { bkSay("Restore cancelled.", false); return; }
+  for (const k of keys) localStorage.setItem(k, data[k]);
+  $("#bkPass").value = "";
+  toast("Backup restored ✓"); setTimeout(() => location.reload(), 700);
 }
 async function testProvider(p, resEl){
   const say = (t, ok) => { if (resEl){ resEl.textContent = t; resEl.style.color = ok ? "var(--ok)" : "var(--bad)"; } };
@@ -451,4 +498,4 @@ $("#modeChip").onclick = () => $('nav button[data-v="setView"]').click();
 bindSettings(); renderChat(); refreshDash(); pingLaptop();
 if (window.__setupDone) setTimeout(()=>toast(window.__setupDone==="error" ? "Setup link was invalid" : "Setup imported ✓ ("+window.__setupDone+")"), 400);
 setInterval(pingLaptop, 60000);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+if ("serviceWorker" in navigator && location.hostname !== "appassets.androidplatform.net") navigator.serviceWorker.register("sw.js").catch(()=>{});

@@ -3,7 +3,7 @@ name: Build HUNTER Android app
 on:
   push:
     branches: [main]
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", ".github/workflows/android.yml", "index.html", "*.js", "manifest.json", "icon-*.png", "vendor/**"]
   workflow_dispatch:
 
 permissions:

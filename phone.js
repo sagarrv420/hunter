@@ -27,6 +27,16 @@ function hp(method, args){
 }
 window.hp = hp;
 
+/* One-time carry-over: data the app kept under its old web address is handed over by Android once,
+   after the app switched to its built-in pages. Only fills items that aren't here yet. */
+if (NATIVE) hp("migrateTake").then(d => {
+  if (!d || typeof d !== "object") return;
+  let n = 0;
+  for (const k of Object.keys(d)) if (k.startsWith("hunter.") && typeof d[k] === "string" && localStorage.getItem(k) === null){ localStorage.setItem(k, d[k]); n++; }
+  hp("migrateDone").catch(() => {});
+  if (n) location.reload();
+}).catch(() => {});
+
 /* ---------- tools tab entry (web + app) ---------- */
 document.head.insertAdjacentHTML("beforeend", "<style>.pcard .it{padding:8px 0}.otp{font-size:26px;font-weight:800;letter-spacing:3px;color:var(--accent)}.perm{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}.perm:first-child{border-top:0}.perm span{flex:1}</style>");
 
@@ -37,7 +47,7 @@ async function phonePanel(){
     TV.innerHTML = `<button class="back" data-back>‹ Tools</button><div class="panel"><h2>📱 Phone</h2>
       <div class="card"><div class="sub">Phone access (calls, SMS, contacts, alarms, notifications, torch, files) works in the <b>HUNTER Android app</b>, not in Chrome.</div>
       <div class="inline"><a class="btn primary" style="text-decoration:none" href="https://github.com/sagarrv420/hunter/releases/latest/download/hunter.apk">⬇ Download HUNTER app (APK)</a></div>
-      <div class="hint">After downloading: open it → allow "Install unknown apps" for Chrome → Install. Before switching, export settings here (Settings → Data → Export) and import them in the app.</div></div></div>`;
+      <div class="hint">After downloading: open it → allow "Install unknown apps" for Chrome → Install. To move your data: Settings → Backup → Back up now here, then Restore backup in the app.</div></div></div>`;
     TV.querySelector("[data-back]").onclick = () => openPanel("home");
     return;
   }

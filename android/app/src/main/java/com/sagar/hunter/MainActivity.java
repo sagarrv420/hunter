@@ -1,7 +1,25 @@
 package com.sagar.hunter;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.Build;
+import android.os.CancellationSignal;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.View;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceResponse;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -14,20 +32,44 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.graphics.Bitmap;
 
+import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
-import java.util.Collections;
+import java.io.InputStream;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 
-/** HUNTER: a WebView shell around https://sagarrv420.github.io/hunter/ with a phone bridge. */
+/**
+ * HUNTER: the app's pages ship inside this signed APK and are served from a private https address,
+ * so only code from this APK can ever reach the phone bridge. The app is locked with fingerprint / screen lock.
+ */
 public class MainActivity extends Activity {
-    static final String HOME = "https://hunter-web.pages.dev/";
-    static final String HOST = "hunter-web.pages.dev";
+    static final String HOST = "appassets.androidplatform.net";
+    static final String HOME = "https://" + HOST + "/index.html";
+    /* Old web address: used once, only to hand the saved data over to the built-in pages. */
+    static final String OLD_HOST = "hunter-web.pages.dev";
+    static final String MIGRATE_URL = "https://" + OLD_HOST + "/migrate.html";
     static final int FILE_REQ = 4242;
+    static final int LOCK_REQ = 4243;
+    static final long LOCK_AFTER_MS = 60_000;
 
     WebView web;
     Bridge bridge;
     ValueCallback<Uri[]> fileCb;
+    WebViewAssetLoader assets;
+    final Handler main = new Handler(Looper.getMainLooper());
+
+    View cover;
+    TextView coverMsg;
+    boolean locked = true, prompting = false, promptedThisStart = false;
+    long stoppedAt = 0;
+
+    volatile boolean migrating = false;
+    boolean clearHist = false;
+    final Runnable migrateTimeout = () -> migrationDone(false);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,7 +79,13 @@ public class MainActivity extends Activity {
 
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#F3F4EE"));
-        setContentView(web);
+        FrameLayout root = new FrameLayout(this);
+        root.addView(web);
+        root.addView(cover = buildCover());
+        setContentView(root);
+
+        assets = new WebViewAssetLoader.Builder().setDomain(HOST)
+                .addPathHandler("/", this::serveAsset).build();
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -51,14 +99,21 @@ public class MainActivity extends Activity {
         bridge = new Bridge(this, web);
         // Phone bridge: only pages from https://HOST (main frame) can use it. No bridge at all on old WebViews.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(web, "HunterPhone", Collections.singleton("https://" + HOST), bridge);
+            WebViewCompat.addWebMessageListener(web, "HunterPhone",
+                    new HashSet<>(Arrays.asList("https://" + HOST, "https://" + OLD_HOST)), bridge);
         }
 
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return assets.shouldInterceptRequest(request.getUrl());
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
                 if (HOST.equals(u.getHost())) return false;
+                if (migrating && OLD_HOST.equals(u.getHost())) return false;
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 } catch (Exception ignored) { }
@@ -70,13 +125,28 @@ public class MainActivity extends Activity {
                 super.onPageStarted(view, url, favicon);
                 bridge.setPageUrl(url);
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (clearHist && url != null && url.startsWith("https://" + HOST + "/")) { clearHist = false; view.clearHistory(); }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+                if (migrating && req.isForMainFrame()) migrationDone(false);
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse res) {
+                if (migrating && req.isForMainFrame()) migrationDone(false);
+            }
         });
 
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(PermissionRequest request) {
                 Uri o = request.getOrigin();
-                if (o != null && HOST.equals(o.getHost())) request.grant(request.getResources());
+                if (o != null && HOST.equals(o.getHost()) && !locked) request.grant(request.getResources());
                 else request.deny();
             }
 
@@ -101,19 +171,172 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) { }
         });
 
-        if (savedInstanceState != null) web.restoreState(savedInstanceState);
-        else web.loadUrl(HOME);
+        if (savedInstanceState != null) { web.restoreState(savedInstanceState); locked = savedInstanceState.getBoolean("locked", true); }
+        else if (!prefs().getBoolean("migrated", false)) {
+            migrating = true;
+            main.postDelayed(migrateTimeout, 15000);
+            web.loadUrl(MIGRATE_URL);
+        } else web.loadUrl(HOME);
+    }
+
+    SharedPreferences prefs() { return getSharedPreferences("hunter", MODE_PRIVATE); }
+
+    /** Called once the old web address handed its data over (ok) or could not (offline: tried again next start). */
+    void migrationDone(boolean ok) {
+        main.post(() -> {
+            if (!migrating) return;
+            migrating = false;
+            main.removeCallbacks(migrateTimeout);
+            if (ok) prefs().edit().putBoolean("migrated", true).apply();
+            clearHist = true;
+            web.loadUrl(HOME);
+        });
+    }
+
+    /* ---------- built-in pages (assets/www) ---------- */
+    private static final Map<String, String> MIME = new HashMap<>();
+    static {
+        MIME.put("html", "text/html"); MIME.put("js", "text/javascript"); MIME.put("mjs", "text/javascript");
+        MIME.put("css", "text/css"); MIME.put("json", "application/json"); MIME.put("png", "image/png");
+        MIME.put("svg", "image/svg+xml"); MIME.put("ico", "image/x-icon"); MIME.put("webp", "image/webp");
+        MIME.put("woff2", "font/woff2"); MIME.put("txt", "text/plain");
+    }
+
+    private WebResourceResponse serveAsset(String path) {
+        try {
+            if (path == null || path.isEmpty()) path = "index.html";
+            if (path.contains("..") || path.startsWith("/")) return null;
+            int dot = path.lastIndexOf('.');
+            String mime = MIME.get(dot < 0 ? "" : path.substring(dot + 1).toLowerCase());
+            if (mime == null) mime = "application/octet-stream";
+            InputStream in = getAssets().open("www/" + path);
+            Map<String, String> h = new HashMap<>();
+            h.put("Cache-Control", "no-store");
+            h.put("X-Content-Type-Options", "nosniff");
+            boolean text = mime.startsWith("text/") || mime.endsWith("json") || mime.endsWith("xml");
+            return new WebResourceResponse(mime, text ? "utf-8" : null, 200, "OK", h, in);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /* ---------- app lock: fingerprint / face / screen lock ---------- */
+    private View buildCover() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER);
+        c.setBackgroundColor(Color.parseColor("#3B4220"));
+        c.setClickable(true);
+        float dp = getResources().getDisplayMetrics().density;
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        c.addView(logo, new LinearLayout.LayoutParams((int) (88 * dp), (int) (88 * dp)));
+        TextView t = new TextView(this);
+        t.setText("HUNTER is locked");
+        t.setTextColor(Color.parseColor("#F3F4EE"));
+        t.setTextSize(20);
+        t.setPadding(0, (int) (16 * dp), 0, (int) (4 * dp));
+        c.addView(t);
+        coverMsg = new TextView(this);
+        coverMsg.setText("Use your fingerprint or screen lock");
+        coverMsg.setTextColor(Color.parseColor("#C9CCB8"));
+        coverMsg.setGravity(Gravity.CENTER);
+        coverMsg.setPadding((int) (24 * dp), 0, (int) (24 * dp), (int) (20 * dp));
+        c.addView(coverMsg);
+        Button b = new Button(this);
+        b.setText("Unlock");
+        b.setOnClickListener(v -> askUnlock());
+        c.addView(b);
+        return c;
+    }
+
+    private void unlocked() {
+        locked = false;
+        prompting = false;
+        cover.setVisibility(View.GONE);
+    }
+
+    void askUnlock() {
+        if (!locked) { cover.setVisibility(View.GONE); return; }
+        if (prompting) return;
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        if (km == null || !km.isDeviceSecure()) {
+            // No screen lock on this phone: nothing to check against. Open, but say so.
+            unlocked();
+            android.widget.Toast.makeText(this, "Set a screen lock in Android settings to lock HUNTER", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        prompting = true;
+        coverMsg.setText("Use your fingerprint or screen lock");
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                BiometricPrompt.Builder pb = new BiometricPrompt.Builder(this)
+                        .setTitle("Unlock HUNTER")
+                        .setSubtitle("Fingerprint or screen lock");
+                if (Build.VERSION.SDK_INT >= 30)
+                    pb.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                else pb.setDeviceCredentialAllowed(true);
+                pb.build().authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                    @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { unlocked(); }
+                    @Override public void onAuthenticationError(int code, CharSequence msg) {
+                        prompting = false;
+                        coverMsg.setText("Tap Unlock to try again");
+                    }
+                });
+            } else {
+                Intent i = km.createConfirmDeviceCredentialIntent("Unlock HUNTER", "Use your screen lock");
+                if (i == null) { unlocked(); return; }
+                startActivityForResult(i, LOCK_REQ);
+            }
+        } catch (Exception e) {
+            prompting = false;
+            coverMsg.setText("Tap Unlock to try again");
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (!locked && stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > LOCK_AFTER_MS) locked = true;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!locked) { cover.setVisibility(View.GONE); return; }
+        cover.setVisibility(View.VISIBLE);
+        if (!promptedThisStart) { promptedThisStart = true; askUnlock(); }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // hides HUNTER's screen in the recent-apps view
+        if (!prompting) cover.setVisibility(View.VISIBLE);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        stoppedAt = SystemClock.elapsedRealtime();
+        promptedThisStart = false;
     }
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         web.saveState(outState);
+        outState.putBoolean("locked", locked);
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == LOCK_REQ) {
+            prompting = false;
+            if (resultCode == RESULT_OK) unlocked(); else coverMsg.setText("Tap Unlock to try again");
+            return;
+        }
         if (requestCode == FILE_REQ) {
             if (fileCb != null) fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
             fileCb = null;
@@ -134,6 +357,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        main.removeCallbacks(migrateTimeout);
         bridge.destroy();
         web.destroy();
         super.onDestroy();

@@ -64,7 +64,7 @@ import java.util.concurrent.Executors;
 /**
  * JavaScript bridge: window.HunterPhone.call(id, method, argsJson).
  * Every result is delivered back with window.__hpCb(id, {ok, data | error}).
- * Only pages from sagarrv420.github.io can use it. Phone data is returned to the page only;
+ * Only HUNTER's own built-in pages (shipped in this APK) can use it. Phone data is returned to the page only;
  * the bridge itself never sends anything to the internet.
  */
 public class Bridge implements WebViewCompat.WebMessageListener {
@@ -95,7 +95,29 @@ public class Bridge implements WebViewCompat.WebMessageListener {
 
     @Override
     public void onPostMessage(WebView view, WebMessageCompat message, Uri sourceOrigin, boolean isMainFrame, JavaScriptReplyProxy replyProxy) {
-        if (!isMainFrame || sourceOrigin == null || !"https".equals(sourceOrigin.getScheme()) || !MainActivity.HOST.equals(sourceOrigin.getHost())) return;
+        if (!isMainFrame || sourceOrigin == null || !"https".equals(sourceOrigin.getScheme())) return;
+        String host = sourceOrigin.getHost();
+        if (MainActivity.OLD_HOST.equals(host)) {
+            // the old web address may only hand its saved data over, once, from the hand-over page
+            if (!(act instanceof MainActivity) || !((MainActivity) act).migrating || !pageUrl.startsWith(MainActivity.MIGRATE_URL)) return;
+            try {
+                JSONObject m = new JSONObject(message.getData());
+                if (!"migrate".equals(m.optString("method"))) return;
+                JSONObject args = m.optJSONObject("args");
+                JSONObject data = args == null ? null : args.optJSONObject("data");
+                File f = new File(act.getFilesDir(), "migrate.json");
+                if (data != null && data.length() > 0) try (FileOutputStream os = new FileOutputStream(f)) { os.write(data.toString().getBytes("UTF-8")); }
+                JSONObject r = new JSONObject();
+                r.put("id", "migrate"); r.put("ok", true);
+                final JavaScriptReplyProxy rp = replyProxy;
+                main.post(() -> { try { rp.postMessage(r.toString()); } catch (Exception ignored) { } });
+                ((MainActivity) act).migrationDone(true);
+            } catch (Exception e) {
+                ((MainActivity) act).migrationDone(false);
+            }
+            return;
+        }
+        if (!MainActivity.HOST.equals(host)) return;
         proxy = replyProxy;
         try {
             JSONObject m = new JSONObject(message.getData());
@@ -342,6 +364,15 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                     reply(id, d);
                     break;
                 }
+                case "migrateTake": bg.execute(() -> {
+                    try {
+                        File f = new File(act.getFilesDir(), "migrate.json");
+                        if (!f.exists()) { reply(id, null); return; }
+                        byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
+                        reply(id, new JSONObject(new String(b, "UTF-8")));
+                    } catch (Exception e) { reply(id, null); }
+                }); break;
+                case "migrateDone": new File(act.getFilesDir(), "migrate.json").delete(); reply(id, "ok"); break;
                 default: fail(id, "unknown_method " + method);
             }
         } catch (Exception e) {

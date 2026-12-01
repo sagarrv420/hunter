@@ -41,6 +41,10 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    sourceSets {
+        main { assets.srcDirs += ["$buildDir/web"] }
+    }
+
     lint {
         abortOnError false
         checkReleaseBuilds false
@@ -50,3 +54,13 @@ android {
 dependencies {
     implementation "androidx.webkit:webkit:1.11.0"
 }
+
+/* Ship the web app (repo root) inside the APK as assets/www: the app never loads its code from the internet. */
+def webRoot = rootDir.parentFile
+tasks.register("copyWeb", Copy) {
+    from(webRoot) {
+        include "index.html", "app.js", "tools.js", "phone.js", "ledger.js", "ui.js", "manifest.json", "icon-*.png", "vendor/**"
+    }
+    into "$buildDir/web/www"
+}
+preBuild.dependsOn "copyWeb"
