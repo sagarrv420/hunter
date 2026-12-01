@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
     static final String HOME = "https://" + HOST + "/index.html";
     /* Old web address: used once, only to hand the saved data over to the built-in pages. */
     static final String OLD_HOST = "hunter-web.pages.dev";
-    static final String MIGRATE_URL = "https://" + OLD_HOST + "/migrate.html";
+    static final String MIGRATE_URL = "https://" + OLD_HOST + "/migrate";
     static final int FILE_REQ = 4242;
     static final int LOCK_REQ = 4243;
     static final long LOCK_AFTER_MS = 60_000;
