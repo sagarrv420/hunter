@@ -247,6 +247,12 @@ public class MainActivity extends Activity {
         b.setText("Unlock");
         b.setOnClickListener(v -> { prompting = false; askUnlock(); });
         c.addView(b);
+        Button pin = new Button(this);
+        pin.setText("Use PIN / pattern");
+        pin.setOnClickListener(v -> { prompting = false; askPin(); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) (12 * dp);
+        c.addView(pin, lp);
         return c;
     }
 
@@ -280,17 +286,39 @@ public class MainActivity extends Activity {
                     @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { unlocked(); }
                     @Override public void onAuthenticationError(int code, CharSequence msg) {
                         prompting = false;
-                        coverMsg.setText("Tap Unlock to try again");
+                        if (code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED || code == 13 /* negative button */) {
+                            coverMsg.setText("Tap Unlock, or Use PIN / pattern");
+                        } else {
+                            coverMsg.setText("Fingerprint not available (" + msg + "). Opening PIN / pattern…");
+                            askPin();
+                        }
                     }
                 });
             } else {
-                Intent i = km.createConfirmDeviceCredentialIntent("Unlock HUNTER", "Use your screen lock");
-                if (i == null) { unlocked(); return; }
-                startActivityForResult(i, LOCK_REQ);
+                prompting = false;
+                askPin();
             }
         } catch (Exception e) {
             prompting = false;
-            coverMsg.setText("Tap Unlock to try again");
+            coverMsg.setText("Fingerprint not available. Opening PIN / pattern…");
+            askPin();
+        }
+    }
+
+    /** Android's own screen-lock check (PIN, pattern, password; fingerprint on many phones). Works on every version. */
+    @SuppressWarnings("deprecation")
+    void askPin() {
+        if (!locked) { cover.setVisibility(View.GONE); return; }
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        if (km == null || !km.isDeviceSecure()) { unlocked(); return; }
+        try {
+            Intent i = km.createConfirmDeviceCredentialIntent("Unlock HUNTER", "Enter your phone's PIN, pattern or password");
+            if (i == null) { unlocked(); return; }
+            prompting = true;
+            startActivityForResult(i, LOCK_REQ);
+        } catch (Exception e) {
+            prompting = false;
+            coverMsg.setText("Couldn't open the lock check: " + e.getMessage());
         }
     }
 
@@ -335,7 +363,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == LOCK_REQ) {
             prompting = false;
-            if (resultCode == RESULT_OK) unlocked(); else coverMsg.setText("Tap Unlock to try again");
+            if (resultCode == RESULT_OK) unlocked(); else coverMsg.setText("Tap Unlock, or Use PIN / pattern");
             return;
         }
         if (requestCode == FILE_REQ) {
