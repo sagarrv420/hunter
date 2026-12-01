@@ -333,6 +333,24 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                 case "save": bg.execute(() -> { try { reply(id, save(a).toString()); } catch (Exception e) { fail(id, e.getMessage()); } }); break;
                 case "share": bg.execute(() -> share(id, a)); break;
                 case "files": need(id, new String[]{"media"}, () -> reply(id, files(a.optString("q"), a.optInt("limit", 20)))); break;
+                case "photos": need(id, new String[]{"media"}, () -> {
+                    try { reply(id, photos(a.optInt("offset", 0), Math.min(60, a.optInt("limit", 30)), a.optString("album"))); }
+                    catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "photo": need(id, new String[]{"media"}, () -> {
+                    try { reply(id, photo(a.optString("uri"), Math.min(4096, a.optInt("max", 2048)))); }
+                    catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "shareUri": main.post(() -> {
+                    try {
+                        Uri u = Uri.parse(a.optString("uri"));
+                        if (!"content".equals(u.getScheme()) || !"media".equals(u.getAuthority())) { fail(id, "not_allowed"); return; }
+                        Intent send = new Intent(Intent.ACTION_SEND).setType(a.optString("mime", "image/*"))
+                                .putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        act.startActivity(Intent.createChooser(send, "Share via"));
+                        reply(id, "shared");
+                    } catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
                 case "openFile": main.post(() -> {
                     try {
                         Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(a.optString("uri")), a.optString("mime", "*/*"))
@@ -728,6 +746,92 @@ public class Bridge implements WebViewCompat.WebMessageListener {
             }
         } catch (Exception ignored) { }
         return out;
+    }
+
+    /* ---------------- photos (stay on the phone: thumbnails go to the screen only) ---------------- */
+    private JSONObject photos(int offset, int limit, String album) throws Exception {
+        android.content.ContentResolver cr = act.getContentResolver();
+        Uri col = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        String sel = album == null || album.isEmpty() ? null : MediaStore.Images.Media.BUCKET_DISPLAY_NAME + " = ?";
+        String[] args = sel == null ? null : new String[]{album};
+        JSONArray items = new JSONArray();
+        int total = 0;
+        try (Cursor c = cr.query(col, new String[]{MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
+                        MediaStore.Images.Media.DATE_MODIFIED, MediaStore.Images.Media.BUCKET_DISPLAY_NAME, MediaStore.Images.Media.MIME_TYPE},
+                sel, args, MediaStore.Images.Media.DATE_MODIFIED + " DESC")) {
+            if (c != null) {
+                total = c.getCount();
+                if (offset < total && c.moveToPosition(offset)) do {
+                    long pid = c.getLong(0);
+                    Uri u = ContentUris.withAppendedId(col, pid);
+                    JSONObject o = new JSONObject();
+                    o.put("uri", u.toString());
+                    o.put("name", c.getString(1));
+                    o.put("date", c.getLong(2) * 1000);
+                    o.put("album", c.getString(3));
+                    o.put("mime", c.getString(4));
+                    o.put("thumb", thumb(cr, u, pid));
+                    items.put(o);
+                } while (items.length() < limit && c.moveToNext());
+            }
+        }
+        JSONObject out = new JSONObject();
+        out.put("items", items);
+        out.put("total", total);
+        if (offset == 0 && (album == null || album.isEmpty())) {
+            Map<String, Integer> counts = new HashMap<>();
+            try (Cursor c = cr.query(col, new String[]{MediaStore.Images.Media.BUCKET_DISPLAY_NAME}, null, null, null)) {
+                if (c != null) while (c.moveToNext()) { String b = c.getString(0); if (b != null) counts.put(b, counts.getOrDefault(b, 0) + 1); }
+            }
+            List<Map.Entry<String, Integer>> e = new ArrayList<>(counts.entrySet());
+            e.sort((x, y) -> y.getValue() - x.getValue());
+            JSONArray albums = new JSONArray();
+            for (int i = 0; i < e.size() && i < 12; i++) { JSONObject b = new JSONObject(); b.put("name", e.get(i).getKey()); b.put("count", e.get(i).getValue()); albums.put(b); }
+            out.put("albums", albums);
+        }
+        return out;
+    }
+
+    private String thumb(android.content.ContentResolver cr, Uri u, long pid) {
+        try {
+            android.graphics.Bitmap b;
+            if (Build.VERSION.SDK_INT >= 29) b = cr.loadThumbnail(u, new android.util.Size(256, 256), null);
+            else b = MediaStore.Images.Thumbnails.getThumbnail(cr, pid, MediaStore.Images.Thumbnails.MINI_KIND, null);
+            if (b == null) return "";
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 72, bo);
+            return "data:image/jpeg;base64," + Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+        } catch (Exception e) { return ""; }
+    }
+
+    /** One photo, resized to fit max px, upright, as JPEG base64: for Image Studio. */
+    private JSONObject photo(String uri, int max) throws Exception {
+        Uri u = Uri.parse(uri);
+        if (!"content".equals(u.getScheme()) || !"media".equals(u.getAuthority())) throw new Exception("not_allowed");
+        android.graphics.Bitmap bmp;
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.graphics.ImageDecoder.Source src = android.graphics.ImageDecoder.createSource(act.getContentResolver(), u);
+            bmp = android.graphics.ImageDecoder.decodeBitmap(src, (dec, info, s2) -> {
+                int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+                float k = Math.min(1f, (float) max / Math.max(w, h));
+                dec.setTargetSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+                dec.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
+        } else {
+            android.graphics.BitmapFactory.Options op = new android.graphics.BitmapFactory.Options();
+            op.inJustDecodeBounds = true;
+            try (java.io.InputStream in = act.getContentResolver().openInputStream(u)) { android.graphics.BitmapFactory.decodeStream(in, null, op); }
+            int ss = 1; while (Math.max(op.outWidth, op.outHeight) / (ss * 2) >= max) ss *= 2;
+            op = new android.graphics.BitmapFactory.Options(); op.inSampleSize = ss;
+            try (java.io.InputStream in = act.getContentResolver().openInputStream(u)) { bmp = android.graphics.BitmapFactory.decodeStream(in, null, op); }
+        }
+        if (bmp == null) throw new Exception("cannot_read_photo");
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, bo);
+        JSONObject o = new JSONObject();
+        o.put("b64", Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP));
+        o.put("w", bmp.getWidth()); o.put("h", bmp.getHeight());
+        return o;
     }
 
     void destroy() {

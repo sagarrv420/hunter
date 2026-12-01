@@ -67,15 +67,81 @@ async function phonePanel(){
   const na = TV.querySelector("[data-notifacc]"); if (na) na.onclick = () => { hp("notifAccess"); toast("Turn on HUNTER, then come back"); };
   TV.querySelectorAll("[data-cmd]").forEach(b => b.onclick = () => { document.querySelector('nav button[data-v="chatView"]').click(); window.hunterIntercept(b.dataset.cmd); });
 }
-// add tile to tools home
+/* ---------- Photos: your gallery, on the phone only ---------- */
+document.head.insertAdjacentHTML("beforeend", `<style>
+.ph-albums{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+.ph-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.ph-grid button{aspect-ratio:1;border:0;padding:0;border-radius:10px;overflow:hidden;background:var(--panel2)}
+.ph-grid button.sel{outline:3px solid var(--brand);outline-offset:-3px}
+.ph-grid img{width:100%;height:100%;object-fit:cover;display:block}
+.ph-sheet{position:fixed;left:10px;right:10px;bottom:calc(84px + env(safe-area-inset-bottom));background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:12px;display:flex;gap:12px;align-items:center;box-shadow:0 8px 30px rgba(0,0,0,.25);z-index:30}
+.ph-sheet img{width:64px;height:64px;border-radius:10px;object-fit:cover}
+.ph-sheet .inline{margin:6px 0 0}
+</style>`);
+const PH = { items: [], total: 0, albums: [], album: "", sel: null, busy: false };
+async function photosLoad(more){
+  if (PH.busy) return; PH.busy = true;
+  try{
+    const r = await hp("photos", { offset: more ? PH.items.length : 0, limit: 30, album: PH.album });
+    if (!more){ PH.items = []; if (r.albums) PH.albums = r.albums; }
+    PH.items = PH.items.concat(r.items || []); PH.total = r.total || 0;
+  } finally { PH.busy = false; }
+}
+async function photosPanel(first){
+  if (!NATIVE){
+    TV.innerHTML = backBtn + `<div class="panel"><h2>🖼️ Photos</h2><div class="card"><div class="sub">Your gallery opens in the <b>HUNTER Android app</b>. In a browser, use 📎 in Chat or Image Studio to pick a photo.</div></div></div>`;
+    return bindTools();
+  }
+  if (first){
+    TV.innerHTML = backBtn + `<div class="panel"><h2>🖼️ Photos</h2><div class="sub">Loading your gallery…</div></div>`; bindTools();
+    try { await photosLoad(false); }
+    catch (e){
+      TV.innerHTML = backBtn + `<div class="panel"><h2>🖼️ Photos</h2><div class="card"><div class="sub">${e.message === "permission_denied" ? "HUNTER needs permission to see your photos." : "Couldn't open the gallery: " + esc(e.message)}</div><div class="inline"><button class="btn primary" data-phretry>Allow photos</button></div></div></div>`;
+      bindTools(); TV.querySelector("[data-phretry]").onclick = () => photosPanel(true); return;
+    }
+  }
+  const chips = [["", "All"]].concat(PH.albums.map(a => [a.name, a.name + " · " + a.count]));
+  const sel = PH.sel;
+  TV.innerHTML = backBtn + `<div class="panel"><h2>🖼️ Photos</h2>
+    <div class="sub" style="margin-bottom:8px">${PH.total} photos. They stay on this phone: nothing is uploaded unless you share it or save an edit.</div>
+    <div class="ph-albums">${chips.map(([k, l]) => `<button class="chipb ${PH.album === k ? "on" : ""}" data-alb="${esc(k)}">${esc(l)}</button>`).join("")}</div>
+    <div class="ph-grid">${PH.items.map((p, i) => `<button data-ph="${i}" class="${sel === i ? "sel" : ""}" aria-label="${esc(p.name || "Photo")}">${p.thumb ? `<img src="${p.thumb}" alt="" loading="lazy">` : ""}</button>`).join("")}</div>
+    ${PH.items.length < PH.total ? `<div class="inline" style="justify-content:center;margin:12px 0 ${sel !== null ? 110 : 0}px"><button class="btn" data-phmore>Show more</button></div>` : `<div style="height:${sel !== null ? 110 : 0}px"></div>`}
+    ${sel !== null && PH.items[sel] ? `<div class="ph-sheet"><img src="${PH.items[sel].thumb}" alt=""><div style="flex:1;min-width:0">
+      <div style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(PH.items[sel].name || "")}</div>
+      <div class="sub">${esc(PH.items[sel].album || "")} · ${new Date(PH.items[sel].date).toLocaleDateString()}</div>
+      <div class="inline"><button class="btn primary" data-phact="edit">Edit</button><button class="btn" data-phact="open">Open</button><button class="btn" data-phact="share">Share</button></div></div></div>` : ""}
+  </div>`;
+  bindTools();
+  TV.querySelectorAll("[data-alb]").forEach(b => b.onclick = async () => { PH.album = b.dataset.alb; PH.sel = null; await photosLoad(false).catch(e => toast(e.message)); photosPanel(); });
+  TV.querySelectorAll("[data-ph]").forEach(b => b.onclick = () => { const i = +b.dataset.ph; PH.sel = PH.sel === i ? null : i; photosPanel(); });
+  const more = TV.querySelector("[data-phmore]"); if (more) more.onclick = async () => { more.disabled = true; await photosLoad(true).catch(e => toast(e.message)); photosPanel(); };
+  TV.querySelectorAll("[data-phact]").forEach(b => b.onclick = async () => {
+    const p = PH.items[PH.sel]; if (!p) return;
+    try{
+      if (b.dataset.phact === "open") await hp("openFile", { uri: p.uri, mime: p.mime || "image/*" });
+      if (b.dataset.phact === "share") await hp("shareUri", { uri: p.uri, mime: p.mime || "image/*" });
+      if (b.dataset.phact === "edit"){
+        b.disabled = true; b.textContent = "Opening…";
+        const r = await hp("photo", { uri: p.uri, max: 2048 });
+        const bin = atob(r.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        PH.sel = null; loadIntoEditor(new Blob([u8], { type: "image/jpeg" }));
+      }
+    }catch(e){ toast(e.message === "permission_denied" ? "Photos permission needed" : "Couldn't do that: " + e.message); if (b.dataset.phact === "edit") photosPanel(); }
+  });
+}
+
+// add tiles to tools home
 const _renderTools = renderTools;
 renderTools = function(){
   if (currentPanel === "phone") return phonePanel();
+  if (currentPanel === "photos") return photosPanel(!PH.items.length);
   _renderTools();
   if (currentPanel === "home"){
     const g = document.querySelector("#toolsView .tgrid");
-    if (g){ g.insertAdjacentHTML("afterbegin", `<button class="tile" data-go="phone"><i>📱</i><b>Phone</b><span>${NATIVE ? "Calls, SMS, alarms, torch…" : "Get the Android app"}</span></button>`);
-      g.querySelector('[data-go="phone"]').onclick = () => openPanel("phone"); }
+    if (g){ g.insertAdjacentHTML("afterbegin", `<button class="tile" data-go="phone"><i>📱</i><b>Phone</b><span>${NATIVE ? "Calls, SMS, alarms, torch…" : "Get the Android app"}</span></button><button class="tile" data-go="photos"><i>🖼️</i><b>Photos</b><span>Your gallery: edit, open, share</span></button>`);
+      g.querySelector('[data-go="phone"]').onclick = () => openPanel("phone");
+      g.querySelector('[data-go="photos"]').onclick = () => { PH.sel = null; openPanel("photos"); }; }
   }
 };
 renderTools();
@@ -190,6 +256,11 @@ async function privateAnalyse(question, dataText){
 async function phoneCommand(t, voice){
   const l = t.toLowerCase().replace(/[?!.]+$/, "");
   let m;
+
+  // photos / gallery
+  if (/^(show|open)( me)?( my)? (photos|pictures|pics|gallery)$|^(my )?(photos|gallery)$/.test(l)){
+    document.querySelector('nav button[data-v="toolsView"]').click(); PH.sel = null; openPanel("photos"); return true;
+  }
 
   // OTP
   if (/\b(otp|verification code|one time password)\b/.test(l)){

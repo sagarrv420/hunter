@@ -172,8 +172,7 @@ async function loadAll(force){
 }
 
 /* ======================= UI ======================= */
-const box = document.createElement("div"); box.id = "ledgerBox";
-document.getElementById("dashView").prepend(box);
+const box = document.createElement("div"); box.id = "ledgerBox";   // shown in Tools → Spends
 document.head.insertAdjacentHTML("beforeend", `<style>
 #ledgerBox{margin-bottom:12px;--out:#f47230;--in:#257de0}
 :root[data-theme="dark"] #ledgerBox{--out:#e76624;--in:#338ced}
@@ -343,7 +342,28 @@ paintSettings();
 
 /* ======================= wire up ======================= */
 LEDGER = mergeAll(S.gmail.map(g => LS.get(mailCacheKey(g.a), { tx: [] }).tx));
-const _refresh = refreshDash;
-refreshDash = function(){ _refresh(); paint(); if (!status.loading && (!status.at || Date.now() - status.at > 5 * 60000)) loadAll(false); };
 paint();
+
+/* Tools → Spends: the full ledger lives here, not on the Dashboard */
+const _rt = renderTools;
+renderTools = function(){
+  if (currentPanel === "spend"){
+    TV.innerHTML = backBtn + '<div class="panel"><h2>💸 Spends</h2></div>';
+    TV.querySelector(".panel").appendChild(box);
+    bindTools(); paint();
+    if (!status.loading && (!status.at || Date.now() - status.at > 5 * 60000)) loadAll(false);
+    return;
+  }
+  _rt();
+  if (currentPanel === "home"){
+    const g = document.querySelector("#toolsView .tgrid");
+    if (g){
+      const m = monthKey(Date.now());
+      const out = LEDGER.filter(t => t.type === "debit" && monthKey(t.date) === m).reduce((a, t) => a + t.amount, 0);
+      g.insertAdjacentHTML("beforeend", `<button class="tile" data-go="spend"><i>💸</i><b>Spends</b><span>${LEDGER.length ? "₹" + Math.round(out).toLocaleString("en-IN") + " out this month" : "Money in & out, by platform"}</span></button>`);
+      g.querySelector('[data-go="spend"]').onclick = () => openPanel("spend");
+    }
+  }
+};
+if (currentPanel === "home") renderTools();
 })();
