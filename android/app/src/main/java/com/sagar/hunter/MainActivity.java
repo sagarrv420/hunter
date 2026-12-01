@@ -245,7 +245,7 @@ public class MainActivity extends Activity {
         c.addView(coverMsg);
         Button b = new Button(this);
         b.setText("Unlock");
-        b.setOnClickListener(v -> askUnlock());
+        b.setOnClickListener(v -> { prompting = false; askUnlock(); });
         c.addView(b);
         return c;
     }
@@ -305,7 +305,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if (!locked) { cover.setVisibility(View.GONE); return; }
         cover.setVisibility(View.VISIBLE);
-        if (!promptedThisStart) { promptedThisStart = true; askUnlock(); }
+        if (!promptedThisStart) { promptedThisStart = true; main.postDelayed(this::askUnlock, 350); }
     }
 
     @Override
@@ -320,6 +320,7 @@ public class MainActivity extends Activity {
         super.onStop();
         stoppedAt = SystemClock.elapsedRealtime();
         promptedThisStart = false;
+        prompting = false;
     }
 
     @Override
