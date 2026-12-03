@@ -52,6 +52,9 @@ function parseMail(m){
   const bank = bankOfMail(m.from), acct = acctOf(T);
   let type = null, merchant = "";
   if (/payment received on your .{0,30}credit card|payment confirmation on your .{0,30}credit card|card payment received|towards your .{0,30}credit card|received payment of .{0,40}credit card|have received payment/.test(L)){ type = "transfer"; merchant = "Card bill payment"; }
+  else if (/(we have|we've) received your payment|thank you for your payment|payment (of .{0,25})?received.{0,30}thank/.test(L) && !/credit card|card (bill|dues)/.test(L)){
+    type = "debit"; merchant = platformOf(bank !== "Email" ? bank : String(m.from || "").replace(/<.*$/, "")) || "Payment";
+  }
   else if (/payment received for (your )?(jio|airtel)|thank you for (the )?payment of .{0,30}(jio|airtel)/.test(L)){ type = "debit"; merchant = /airtel/.test(L) ? "Airtel" : "Jio"; }
   else if (/\brefund/.test(L)){
     if (!/(initiated|processed|credited|added|successful)/.test(L)) return null;
@@ -74,12 +77,31 @@ function parseMail(m){
   else return null;
   merchant = String(merchant).replace(/\s+/g, " ").trim().slice(0, 50);
   const platform = type === "transfer" ? "Card bills" : / card spend$/i.test(merchant) ? bank + " card (no shop name)" : platformOf(merchant);
-  return { id: "g:" + m.id, src: "Gmail", amount, type, merchant: title(merchant), platform, cat: catOf(type, (merchant + " " + L)), bank, acct, date: m.date };
+  return tag({ id: "g:" + m.id, src: "Gmail", amount, type, merchant: title(merchant), platform, cat: catOf(type, (merchant + " " + L)), bank, acct, date: m.date }, merchant + " " + L + " " + (m.from || ""));
 }
 
 /* ======================= SMS parser ======================= */
-const SMS_BANKS = { HDFCBK: "HDFC", HDFCBN: "HDFC", ICICIB: "ICICI", ICICIT: "ICICI", SBIINB: "SBI", SBIUPI: "SBI", SBICRD: "SBI Card", ATMSBI: "SBI", AXISBK: "Axis", KOTAKB: "Kotak", PAYTMB: "Paytm", IDFCFB: "IDFC First", YESBNK: "Yes Bank", PNBSMS: "PNB", BOBTXN: "Bank of Baroda", CANBNK: "Canara", UNIONB: "Union Bank", INDBNK: "Indian Bank", AUBANK: "AU Bank", FEDBNK: "Federal", AMEXIN: "Amex", SCBANK: "StanChart", INDUSB: "IndusInd", IDBIBK: "IDBI" };
+const SMS_BANKS = { BOIIND: "Bank of India", BOISMS: "Bank of India", CBSSBI: "SBI", SBIPSG: "SBI", SBMSMS: "SBM", CENTBK: "Central Bank", IOBCHN: "Indian Overseas", IOBBNK: "Indian Overseas", UCOBNK: "UCO Bank", BANDHN: "Bandhan", RBLBNK: "RBL", RBLCRD: "RBL Card", DBSBNK: "DBS", CITIBK: "Citi", HSBCIN: "HSBC", JUPITR: "Jupiter", FIMONY: "Fi", SLCEIT: "slice", ONECRD: "OneCard", AIRBNK: "Airtel Payments Bank", AIRTLB: "Airtel Payments Bank", IPBMSG: "India Post Payments", IPPBNK: "India Post Payments", EQUTAS: "Equitas", UJJIVN: "Ujjivan", KBLBNK: "Karnataka Bank", KARBNK: "Karnataka Bank", KVBANK: "Karur Vysya", SIBSMS: "South Indian Bank", CSBBNK: "CSB", DHANBK: "Dhanlaxmi", TMBANK: "TMB", PSBANK: "Punjab & Sind", SARASW: "Saraswat", MAHABK: "Bank of Maharashtra", HDFCCC: "HDFC Card", ICICCC: "ICICI Card", AXISCC: "Axis Card", KOTKCC: "Kotak Card", SBIATM: "SBI", BOBCRD: "BOB Card", AUCARD: "AU Card", IDFCCC: "IDFC First Card", PAYZAP: "HDFC", PHONPE: "PhonePe", GPAYIN: "Google Pay", AMZNPY: "Amazon Pay", MOBIKW: "MobiKwik", CREDIN: "CRED", CREDCL: "CRED", HDFCBK: "HDFC", HDFCBN: "HDFC", ICICIB: "ICICI", ICICIT: "ICICI", SBIINB: "SBI", SBIUPI: "SBI", SBICRD: "SBI Card", ATMSBI: "SBI", AXISBK: "Axis", KOTAKB: "Kotak", PAYTMB: "Paytm", IDFCFB: "IDFC First", YESBNK: "Yes Bank", PNBSMS: "PNB", BOBTXN: "Bank of Baroda", CANBNK: "Canara", UNIONB: "Union Bank", INDBNK: "Indian Bank", AUBANK: "AU Bank", FEDBNK: "Federal", AMEXIN: "Amex", SCBANK: "StanChart", INDUSB: "IndusInd", IDBIBK: "IDBI" };
 const bankOfSms = f => { const c = String(f || "").toUpperCase().replace(/^[A-Z]{2}-/, "").replace(/-[A-Z]$/, ""); return SMS_BANKS[c] || c; };
+/* CRED, card bills, own transfers */
+const CRED_RE = /\bcred\b|cred\.club|dreamplug|cred@|@cred/;
+const CARDPAY_RE = /credit ?card (bill )?(payment|dues)|\bcc ?(bill|payment|pymt)\b|card ?dues|ccbill|card bill payment/;
+const NONBILL_RE = /\brent\b|maintenance|education|tuition|school|college|society|landlord/;
+const XFER_RE = /\bneft\b|\bimps\b|\brtgs\b|\bupi\b|transfer|sent to|received from|\bvpa\b/;
+const tag = (t, hay) => { if (!t) return t; hay = String(hay).toLowerCase();
+  if (t.type === "debit" && (CRED_RE.test(hay) || CARDPAY_RE.test(hay))){
+    if (NONBILL_RE.test(hay)){ const k = (hay.match(/\b(rent|maintenance|education|tuition|school|college)\b/) || [])[1] || "rent";
+      t.cat = /rent|maintenance|society|landlord/.test(k) ? "Rent" : "Education";
+      if (CRED_RE.test(hay)){ t.platform = "CRED"; t.merchant = k.charAt(0).toUpperCase() + k.slice(1) + " via CRED"; } }
+    else { t.billPay = true; t.viaCred = CRED_RE.test(hay); }
+  }
+  if (t.type === "credit"){
+    t.cat = /refund/.test(hay) ? "Refunds" : /reversal|reversed/.test(hay) ? "Reversals" : /pluxee|meal card/.test(hay) ? "Meal card"
+      : /salary|\bsal\b|payroll/.test(hay) ? "Salary" : /interest/.test(hay) ? "Interest" : /cashback/.test(hay) ? "Cashback"
+      : /\bupi\b|vpa|@|from|by /.test(hay) && !/^money received$/i.test(t.merchant) ? "From people" : "Money received";
+  }
+  t.xfer = XFER_RE.test(hay);
+  return t; };
 function parseSms(s){
   const body = s.body || "", l = body.toLowerCase(), from = s.from || "";
   if (!/[A-Za-z]/.test(from) || /^\+?\d[\d\s-]{6,}$/.test(from)) return null;
@@ -107,14 +129,14 @@ function parseSms(s){
   if (type === "transfer") merchant = "Card bill payment";
   if (!merchant) merchant = type === "credit" ? "Money received" : "Other";
   const platform = type === "transfer" ? "Card bills" : platformOf(merchant);
-  return { id: "s:" + s.date + ":" + amount, src: "SMS", amount, type, merchant: title(merchant), platform, cat: catOf(type, (merchant + " " + l)), bank: bankOfSms(from), acct: (body.match(/(?:a\/c|ac|acct|account|card)[^\d]{0,14}(\d{3,4})\b/i) || [])[1] || "", date: s.date };
+  return tag({ id: "s:" + s.date + ":" + amount, src: "SMS", amount, type, merchant: title(merchant), platform, cat: catOf(type, (merchant + " " + l)), bank: bankOfSms(from), acct: (body.match(/(?:a\/c|ac|acct|account|card)[^\d]{0,14}(\d{3,4})\b/i) || [])[1] || "", date: s.date }, merchant + " " + l);
 }
-window.__ledgerParse = { mail: parseMail, sms: parseSms };
+window.__ledgerParse = { mail: parseMail, sms: parseSms, merge: l => mergeAll(l) };
 
 /* ======================= merge & dedupe ======================= */
 const generic = t => /^(other|card bill payment|money received|refund)$/i.test(t.merchant) || / spend$| credit$/i.test(t.merchant) || t.platform === "Other";
 function mergeAll(lists){
-  const all = [].concat(...lists).filter(Boolean).sort((a, b) => a.date - b.date);
+  const all = [].concat(...lists).filter(Boolean).map(t => Object.assign({}, t)).sort((a, b) => a.date - b.date);
   const out = [];
   for (const t of all){
     const twin = out.find(o => o.type === t.type && Math.abs(o.amount - t.amount) <= 1 && Math.abs(o.date - t.date) <= 3 * 3600000 && o.src !== t.src + "-");
@@ -128,13 +150,36 @@ function mergeAll(lists){
     }
     out.push(Object.assign({}, t));
   }
-  return out.sort((a, b) => b.date - a.date);
+  /* card bill paid from a bank (often via CRED) + the card's "payment received" = one Card bill, not spend */
+  const bills = out.filter(t => t.type === "transfer");
+  for (const d of out.filter(t => t.type === "debit" && t.billPay)){
+    const m = bills.find(b => !b._paired && Math.abs(b.amount - d.amount) <= 1 && Math.abs(b.date - d.date) <= 3 * DAY);
+    if (m){ m._paired = true; m.seen = (m.seen || [m.src]).concat(d.seen || [d.src]); m.merchant = d.viaCred ? "Card bill via CRED" : m.merchant; m.from = d.bank + (d.acct ? " ··" + d.acct : ""); d._drop = true; }
+    else { d.type = "transfer"; d.merchant = d.viaCred ? "Card bill via CRED" : "Card bill payment"; d.platform = "Card bills"; d.cat = "Card bills"; d.check = true; }
+  }
+  let res = out.filter(t => !t._drop);
+  /* your own money moving between your accounts: same amount out and in within 30 min, different accounts */
+  for (const d of res.filter(t => t.type === "debit" && t.xfer)){
+    const c = res.find(t => t.type === "credit" && t.xfer && !t._self && Math.abs(t.amount - d.amount) < 0.5 && Math.abs(t.date - d.date) <= 30 * 60000
+      && ((d.acct && t.acct && d.acct !== t.acct) || d.bank !== t.bank));
+    if (c){ d.type = c.type = "self"; d._self = c._self = true; d.merchant = "To your " + c.bank + (c.acct ? " ··" + c.acct : ""); c.merchant = "From your " + d.bank + (d.acct ? " ··" + d.acct : ""); d.cat = c.cat = "Self transfer"; d.platform = c.platform = "Self transfer"; }
+  }
+  /* your corrections win */
+  const fix = S.ledgerFix || {};
+  for (const t of res){
+    const f = fix[t.id]; if (!f) continue;
+    t.check = false;
+    if (f === "spend" && t.type !== "debit"){ t.type = "debit"; t.cat = t.viaCred ? "Rent" : "Other"; t.platform = t.viaCred ? "CRED" : t.platform === "Card bills" ? "Other" : t.platform; t.merchant = t.viaCred ? "Paid via CRED" : t.merchant; }
+    if (f === "bill"){ t.type = "transfer"; t.cat = "Card bills"; t.platform = "Card bills"; }
+  }
+  return res.sort((a, b) => b.date - a.date);
 }
 
 /* ======================= data loading ======================= */
 S.gmail = S.gmail || [];
-const mailCacheKey = a => "hunter.mail." + a;
-let smsTx = [], status = { loading: false, msg: "", errors: [] }, LEDGER = [];
+const mailCacheKey = a => "hunter.mail2." + a;   // v2: re-read once with the card-bill / CRED / own-transfer rules
+try { Object.keys(localStorage).filter(k => k.startsWith("hunter.mail.")).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+let smsTx = [], status = { loading: false, msg: "", errors: [] }, LEDGER = [], lastLists = [];
 async function syncMail(acc){
   const c = LS.get(mailCacheKey(acc.a), { last: 0, tx: [] });
   let since = c.last || 0, rounds = 0;
@@ -167,7 +212,7 @@ async function loadAll(force){
     }catch(e){ if (e.message === "permission_denied") status.errors.push("SMS: permission needed"); }
     lists.push(smsTx);
   }
-  LEDGER = mergeAll(lists);
+  lastLists = lists; LEDGER = mergeAll(lists);
   status.loading = false; status.at = Date.now(); paint();
 }
 
@@ -221,6 +266,16 @@ function bars(entries, total, attr, on){
   const max = entries.length ? entries[0][1] : 1;
   return entries.map(([k, v]) => `<button class="lg-row ${on === k ? "on" : ""}" ${attr}="${esc(k)}"><span class="lbl">${esc(k)}</span><span class="trk"><i style="width:${Math.max(2, v / max * 100)}%"></i></span><span class="amt">${inr(v)}</span><span class="pct">${total ? Math.round(v / total * 100) + "%" : ""}</span></button>`).join("");
 }
+function fixTx(id){
+  const t = LEDGER.find(x => x.id === id); if (!t) return;
+  const d = document.createElement("div"); d.className = "xp-sheet"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "What was this payment?");
+  d.innerHTML = `<div><h3 style="margin:0 0 6px">${inr(t.amount)} to CRED</h3><div class="sub">${new Date(t.date).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · ${esc(t.bank)}${t.acct ? " ··" + esc(t.acct) : ""}. No matching card "payment received" message was found. What was it?</div>
+    <div class="inline" style="margin-top:12px"><button class="btn primary" data-v="bill">Card bill</button><button class="btn" data-v="spend">Spend (rent, shopping…)</button><button class="btn" data-x>Cancel</button></div></div>`;
+  d.onclick = ev => { if (ev.target === d) d.remove(); };
+  d.querySelector("[data-x]").onclick = () => d.remove();
+  d.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { S.ledgerFix = Object.assign({}, S.ledgerFix, { [id]: b.dataset.v }); saveS(); d.remove(); LEDGER = mergeAll(lastLists); paint(); toast(b.dataset.v === "bill" ? "Marked as card bill" : "Marked as spend"); });
+  document.body.appendChild(d);
+}
 function paint(){
   const connected = S.gmail.length > 0, native = typeof NATIVE !== "undefined" && NATIVE;
   if (!connected && !native){
@@ -232,7 +287,8 @@ function paint(){
   const [a, b] = periodRange();
   let inP = LEDGER.filter(t => t.date >= a && t.date < b);
   if (view.month) inP = inP.filter(t => monthKey(t.date) === view.month);
-  const out = inP.filter(t => t.type === "debit"), inn = inP.filter(t => t.type === "credit"), bills = inP.filter(t => t.type === "transfer");
+  const out = inP.filter(t => t.type === "debit"), inn = inP.filter(t => t.type === "credit"), bills = inP.filter(t => t.type === "transfer"), selfs = inP.filter(t => t.type === "self");
+  const inSrc = Object.entries(inn.reduce((o, t) => (o[t.cat] = (o[t.cat] || 0) + t.amount, o), {})).sort((x, y) => y[1] - x[1]);
   const sum = l => l.reduce((s, t) => s + t.amount, 0);
   const tOut = sum(out), tIn = sum(inn), tBills = sum(bills);
   // monthly
@@ -245,7 +301,7 @@ function paint(){
   const cats = group(t => t.cat), srcs = group(t => t.bank + (t.acct ? " ··" + t.acct : ""));
   // ledger list
   let list = inP;
-  if (view.filter === "out") list = out; else if (view.filter === "in") list = inn; else if (view.filter === "bills") list = bills;
+  if (view.filter === "out") list = out; else if (view.filter === "in") list = inn; else if (view.filter === "bills") list = bills; else if (view.filter === "self") list = selfs;
   if (view.platform) list = list.filter(t => view.platform === "Others" ? !plats.slice(0, 8).some(p => p[0] === t.platform) : t.platform === view.platform);
   if (view.cat) list = list.filter(t => t.cat === view.cat);
   if (view.q){ const q = view.q.toLowerCase(); list = list.filter(t => (t.merchant + " " + t.platform + " " + t.bank + " " + t.cat + " " + t.amount).toLowerCase().includes(q)); }
@@ -254,10 +310,10 @@ function paint(){
   const rows = list.slice(0, view.show).map(t => {
     const day = new Date(t.date).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: new Date(t.date).getFullYear() !== new Date().getFullYear() ? "numeric" : undefined });
     const head = day !== lastDay ? `<div class="lg-day">${day}</div>` : ""; lastDay = day;
-    const sign = t.type === "credit" ? "+" : t.type === "transfer" ? "" : "−";
+    const sign = t.type === "credit" ? "+" : t.type === "transfer" || t.type === "self" ? "" : "−";
     const sw = t.type === "credit" ? "var(--in)" : t.type === "transfer" ? "var(--muted)" : "var(--out)";
     return head + `<div class="lg-tx"><b>${esc(t.platform !== "Other" && t.platform !== t.merchant && t.type !== "transfer" ? t.platform + " · " + t.merchant : t.merchant)}</b><span class="v"><i class="sw" style="background:${sw}"></i>${sign}${inr(t.amount)}</span>
-      <span class="s"><span class="lg-tag">${esc(t.cat)}</span><span>${esc(t.bank)}${t.acct ? " ··" + esc(t.acct) : ""}</span><span>${new Date(t.date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span><span>via ${esc((t.seen || [t.src]).filter((v, i, x) => x.indexOf(v) === i).join(" + "))}</span></span></div>`;
+      <span class="s">${t.check ? `<button class="lg-tag" data-fix="${esc(t.id)}" style="border:1px solid var(--bad);color:var(--bad);background:none">CRED: check</button>` : ""}<span class="lg-tag">${esc(t.cat)}</span>${t.from ? `<span>from ${esc(t.from)}</span>` : ""}<span>${esc(t.bank)}${t.acct ? " ··" + esc(t.acct) : ""}</span><span>${new Date(t.date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span><span>via ${esc((t.seen || [t.src]).filter((v, i, x) => x.indexOf(v) === i).join(" + "))}</span></span></div>`;
   }).join("");
   const filtersOn = view.platform || view.cat || view.q || view.filter !== "all" || view.month;
   box.innerHTML = `
@@ -269,7 +325,7 @@ function paint(){
       <div class="lg-tile"><div class="k"><i class="sw" style="background:var(--out)"></i>Money out</div><div class="v">${inr(tOut)}</div><div class="sub">${out.length} payments</div></div>
       <div class="lg-tile"><div class="k"><i class="sw" style="background:var(--in)"></i>Money in</div><div class="v">${inr(tIn)}</div><div class="sub">${inn.length} credits</div></div>
       <div class="lg-tile"><div class="k">Net</div><div class="v">${inr(tIn - tOut)}</div><div class="sub">${tIn - tOut >= 0 ? "more in than out" : "more out than in"}</div></div>
-      <div class="lg-tile"><div class="k">Card bills paid</div><div class="v">${inr(tBills)}</div><div class="sub">not counted as spend</div></div>
+      <div class="lg-tile"><div class="k">Card bills paid</div><div class="v">${inr(tBills)}</div><div class="sub">not counted as spend${bills.some(t => t.check) ? ` · <span style="color:var(--bad)">${bills.filter(t => t.check).length} to check</span>` : ""}</div></div>
     </div>
     ${view.month ? `<div class="hint">Showing ${new Date(view.month + "-01T12:00:00").toLocaleDateString([], { month: "long", year: "numeric" })} only.</div>` : ""}
   </div>
@@ -278,13 +334,14 @@ function paint(){
     <div class="lg-months">${mk.map(k => `<button class="lg-month ${view.month === k ? "sel" : ""}" data-m="${k}" aria-label="${monthLbl(k)}: out ${inr(mOut[k] || 0)}, in ${inr(mIn[k] || 0)}"><span class="bars"><i style="height:${(mOut[k] || 0) / mMax * 100}%;background:var(--out)"></i><i style="height:${(mIn[k] || 0) / mMax * 100}%;background:var(--in)"></i></span></button>`).join("")}</div>
     <div class="lg-mlbl">${mk.map(k => `<span>${monthLbl(k)}</span>`).join("")}</div>
     <div class="lg-cap">${view.month ? monthLbl(view.month) + ": out " + inr(mOut[view.month] || 0) + " · in " + inr(mIn[view.month] || 0) + " · tap again for all months" : "Tap a month to see just that month"}</div></div>` : ""}
+  ${inSrc.length ? `<div class="card" style="margin-top:10px;--out:var(--in)"><h3>Money in, by source</h3>${bars(inSrc, tIn, "data-ins", null)}${selfs.length ? `<div class="hint">${(n => n + (n === 1 ? " transfer" : " transfers"))(Math.ceil(selfs.length / 2))} between your own accounts ${selfs.length > 2 ? "are" : "is"} left out of money in and money out.</div>` : ""}</div>` : ""}
   ${plats.length ? `<div class="card" style="margin-top:10px"><h3>Where you spend most</h3>${bars(plats, tOut, "data-pl", view.platform)}<div class="hint">Share of money out. Tap a platform to see its payments.</div></div>` : ""}
   ${cats.length ? `<div class="card" style="margin-top:10px"><h3>By category</h3>${bars(cats, tOut, "data-ct", view.cat)}</div>` : ""}
   ${srcs.length ? `<div class="card" style="margin-top:10px"><h3>By card or account</h3>${bars(srcs, tOut, "data-src", null)}</div>` : ""}
   <div class="card" style="margin-top:10px">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><h3 style="margin:0;flex:1">Transactions</h3><button class="btn" id="lgCsv">Export CSV</button></div>
     <div class="lg-tools"><input id="lgQ" placeholder="Search: Swiggy, 500, ICICI…" value="${esc(view.q)}"></div>
-    <div class="seg" id="lgF">${[["all", "All"], ["out", "Out"], ["in", "In"], ["bills", "Card bills"]].map(([k, v]) => `<button data-f="${k}" class="${view.filter === k ? "on" : ""}">${v}</button>`).join("")}</div>
+    <div class="seg" id="lgF">${[["all", "All"], ["out", "Out"], ["in", "In"], ["bills", "Card bills"]].concat(selfs.length ? [["self", "Own transfers"]] : []).map(([k, v]) => `<button data-f="${k}" class="${view.filter === k ? "on" : ""}">${v}</button>`).join("")}</div>
     ${filtersOn ? `<div class="inline"><span class="sub" style="flex:1">${list.length} transactions · ${[view.platform, view.cat].filter(Boolean).map(esc).join(", ")}</span><button class="btn" id="lgClear">Clear filters</button></div>` : ""}
     <div>${rows || `<div class="lg-empty">${status.loading ? "Reading your transactions…" : "No transactions for this view."}</div>`}</div>
     ${list.length > view.show ? `<div class="inline"><button class="btn" id="lgMore">Show more (${list.length - view.show} left)</button></div>` : ""}
@@ -297,6 +354,8 @@ function paint(){
   box.querySelectorAll("[data-pl]").forEach(x => x.onclick = () => { view.platform = view.platform === x.dataset.pl ? null : x.dataset.pl; view.filter = "out"; paint(); $b(".lg-tools").scrollIntoView({ behavior: "smooth", block: "start" }); });
   box.querySelectorAll("[data-ct]").forEach(x => x.onclick = () => { view.cat = view.cat === x.dataset.ct ? null : x.dataset.ct; view.filter = "out"; paint(); });
   box.querySelectorAll("#lgF button").forEach(x => x.onclick = () => { view.filter = x.dataset.f; paint(); });
+  box.querySelectorAll("[data-ins]").forEach(x => x.onclick = () => { view.filter = "in"; view.q = x.dataset.ins; paint(); });
+  box.querySelectorAll("[data-fix]").forEach(x => x.onclick = () => fixTx(x.dataset.fix));
   const q = $b("#lgQ"); q.oninput = () => { view.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { const pos = q.selectionStart; paint(); const n = $b("#lgQ"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
   const cl = $b("#lgClear"); if (cl) cl.onclick = () => { Object.assign(view, { filter: "all", platform: null, cat: null, q: "", month: null }); paint(); };
   const mo = $b("#lgMore"); if (mo) mo.onclick = () => { view.show += 60; paint(); };
