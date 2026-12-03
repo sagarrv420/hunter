@@ -286,7 +286,7 @@ async function generateOccurrence(r, p){
 const LEDGER_CAT = { Food: "food", Groceries: "groceries", Shopping: "shopping", Travel: "travel", Fuel: "fuel", "Bills & recharge": "bills" };
 function suggestions(){
   const L = (window.HunterLedger && HunterLedger.list()) || [], dismissed = META.suggestDismissed || {};
-  const used = new Set(EXP.map(e => e.source_ref).filter(Boolean)), since = Date.now() - 45 * DAY;
+  const used = new Set(EXP.map(e => e.source_ref).filter(Boolean)), since = startOfMonth(Date.now());   // this month only
   return L.filter(t => t.type === "debit" && t.date >= since && !dismissed[t.id] && !used.has(t.id) && t.amount > 0)
     .slice(0, 40).map(t => ({ t, category_id: learned(t.merchant) || learned(t.platform) ||
       (/croma|reliance digital|apple|samsung|vijay sales/i.test(t.platform + " " + t.merchant) ? "electronics" : (LEDGER_CAT[t.cat] || "other")) }));
@@ -639,7 +639,8 @@ function recurringView(){
 /* ---------- Gmail/SMS suggestions ---------- */
 function suggestView(){
   const sug = suggestions();
-  return `<div class="sub">Debits HUNTER found in your Gmail and bank SMS over the last 45 days. Add the ones that are expenses; card-bill payments and money you received are left out already.</div>
+  return `<div class="sub">This month's debits from your Gmail and bank SMS. Add the ones that are expenses; card-bill payments, your own transfers and money you received are left out already.</div>
+    ${sug.length > 1 ? `<div class="inline" style="margin:8px 0"><button class="chipb" data-xsall>Skip all ${sug.length}</button></div>` : ""}
     ${sug.length ? sug.map(s => `<div class="xp-row" style="cursor:default"><span class="ic" aria-hidden="true">${catOf(s.category_id).icon}</span><b>${e$(s.t.merchant)}</b><span class="v">₹${Math.round(s.t.amount).toLocaleString("en-IN")}</span>
       <span class="s">${fmtDay(s.t.date)} ${fmtTime(s.t.date)} · ${e$(s.t.src)} ${e$(s.t.bank || "")} · ${e$(catOf(s.category_id).category_name)}?
       <button class="chipb" data-xsadd="${e$(s.t.id)}">Add</button><button class="chipb" data-xsno="${e$(s.t.id)}">Not an expense</button></span></div>`).join("")
@@ -706,6 +707,7 @@ function bind(){
   on("[data-xmo]", b => { view.mo = Math.min(0, view.mo + +b.dataset.xmo); render(); });
   /* suggestions */
   on("[data-xsadd]", b => { const s = suggestions().find(x => x.t.id === b.dataset.xsadd); if (s) openSheet(null, { amount: Math.round(s.t.amount * 100), category_id: s.category_id, description: s.t.merchant, transaction_datetime: s.t.date, source: s.t.src === "SMS" ? "sms" : "gmail", source_ref: s.t.id }); });
+  on("[data-xsall]", async () => { if (!confirm("Skip all " + suggestions().length + " for now? They won't be suggested again.")) return; const d = Object.assign({}, META.suggestDismissed); suggestions().forEach(x => d[x.t.id] = Date.now()); await setMeta("suggestDismissed", d); render(); });
   on("[data-xsno]", async b => { await setMeta("suggestDismissed", Object.assign({}, META.suggestDismissed, { [b.dataset.xsno]: Date.now() })); render(); });
   /* budgets */
   on("[data-xbsave]", async () => {
