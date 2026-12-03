@@ -1,0 +1,5 @@
+/* Fonts shipped inside HUNTER (SIL Open Font License 1.1, see OFL-LICENSE.txt): the app never contacts Google Fonts. */
+@font-face{font-family:"Atkinson Hyperlegible";font-style:normal;font-weight:400;font-display:swap;src:url(atkinson-hyperlegible-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Atkinson Hyperlegible";font-style:normal;font-weight:700;font-display:swap;src:url(atkinson-hyperlegible-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"Sora";font-style:normal;font-weight:600;font-display:swap;src:url(sora-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Sora";font-style:normal;font-weight:700;font-display:swap;src:url(sora-latin-700-normal.woff2) format("woff2")}

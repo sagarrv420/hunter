@@ -1,7 +1,7 @@
 // HUNTER service worker: caches the app shell so it opens instantly and offline.
 // AI requests (other domains) always go straight to the network.
 const CACHE = "hunter-v0.8";
-const SHELL = ["./", "index.html", "app.js", "tools.js", "phone.js", "ledger.js", "expenses.js", "sync.js", "ui.js", "manifest.json", "icon-192.png", "icon-512.png"];
+const SHELL = ["./", "index.html", "app.js", "tools.js", "phone.js", "ledger.js", "expenses.js", "sync.js", "ui.js", "manifest.json", "icon-192.png", "icon-512.png", "fonts/fonts.css", "fonts/atkinson-hyperlegible-latin-400-normal.woff2", "fonts/atkinson-hyperlegible-latin-700-normal.woff2", "fonts/sora-latin-600-normal.woff2", "fonts/sora-latin-700-normal.woff2"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
