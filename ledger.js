@@ -101,6 +101,8 @@ const tag = (t, hay) => { if (!t) return t; hay = String(hay).toLowerCase();
       : /\bupi\b|vpa|@|from|by /.test(hay) && !/^money received$/i.test(t.merchant) ? "From people" : "Money received";
   }
   t.xfer = XFER_RE.test(hay);
+  if (t.type === "debit" && !/debit ?card|debitcard|atm card/.test(hay)
+      && (/credit ?card|creditcard|\bcc\b|\bslice\b|onecard|\bamex\b|using .{0,30}\bcard\b|\bcard (xx|ending|no\.?)/.test(hay) || /card$/i.test(t.bank || ""))) t.cc = true;
   const r = hay.match(/(?:upi ?ref(?:erence)?|\bref(?:erence)?|\brrn|\butr|txn ?(?:id|no)|transaction (?:id|no|ref(?:erence)?))(?:\s*(?:no\.?|number|#|:|-))*\s*([a-z0-9]*\d[a-z0-9]*)/);
   if (r && r[1].length >= 6) t.ref = r[1];
   t.ids = [t.id];
@@ -358,6 +360,8 @@ function paint(){
   const inSrc = Object.entries(inn.filter(t => !t.cur).reduce((o, t) => (o[t.cat] = (o[t.cat] || 0) + t.amount, o), {})).sort((x, y) => y[1] - x[1]);
   const sum = l => l.reduce((s, t) => s + (t.cur ? 0 : t.amount), 0);   // foreign-currency spends are shown, not added to ₹ totals
   const tOut = sum(out), tIn = sum(inn), tBills = sum(bills);
+  /* what actually left your bank accounts this month: bank/UPI/debit-card payments + card bills paid (card purchases are paid later, via the bill) */
+  const tCard = sum(out.filter(t => t.cc)), tBank = tOut - tCard, tLeft = tBank + tBills;
   // groupings (spend only)
   const group = f => Object.entries(out.filter(t => !t.cur).reduce((o, t) => (o[f(t)] = (o[f(t)] || 0) + t.amount, o), {})).sort((x, y) => y[1] - x[1]);
   let plats = group(t => t.platform); if (plats.length > 9){ const rest = plats.slice(8).reduce((s, x) => s + x[1], 0); plats = plats.slice(0, 8).concat([["Others", rest]]); }
@@ -389,6 +393,7 @@ function paint(){
     <div class="lg-tiles">
       <div class="lg-tile"><div class="k"><i class="sw" style="background:var(--out)"></i>Money out</div><div class="v">${inr(tOut)}</div><div class="sub">${out.length} payment${out.length === 1 ? "" : "s"}</div></div>
       <div class="lg-tile"><div class="k"><i class="sw" style="background:var(--in)"></i>Money in</div><div class="v">${inr(tIn)}</div><div class="sub">${inn.length} credit${inn.length === 1 ? "" : "s"}</div></div>
+      <div class="lg-tile" style="grid-column:1/-1"><div class="k">Left your bank</div><div class="v">${inr(tLeft)}</div><div class="sub">${inr(tBank)} paid from your bank (UPI, debit card…) + ${inr(tBills)} card bills paid${tCard ? ` · ${inr(tCard)} on credit cards this month is paid with next month's bill` : ""}</div></div>
       <div class="lg-tile"><div class="k">Net</div><div class="v">${inr(tIn - tOut)}</div><div class="sub">${tIn - tOut >= 0 ? "more in than out" : "more out than in"}</div></div>
       <div class="lg-tile"><div class="k">Card bills paid</div><div class="v">${inr(tBills)}</div><div class="sub">not counted as spend${bills.some(t => t.check) ? ` · <span style="color:var(--bad)">${bills.filter(t => t.check).length} to check</span>` : ""}</div></div>
     </div>
