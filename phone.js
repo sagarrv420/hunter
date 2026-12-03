@@ -215,17 +215,40 @@ async function checkUpdate(manual){
     LS.set(UPD.key, { tag, at: Date.now(), rel });
   }
   const ok = /^https:\/\/github\.com\/sagarrv420\/hunter\/releases\/download\/[\w.-]+\/[\w.-]+\.apk$/.test(rel.url);
-  window.hunterUpdate = rel.build > mine && ok ? { build: rel.build, mine, url: rel.url, test } : null;
+  window.hunterUpdate = rel.build > mine && ok ? { build: rel.build, mine, url: rel.url, test, ready: 0, pct: -1 } : null;
+  if (window.hunterUpdate) prepareUpdate();
   if (manual) toast(window.hunterUpdate ? `Build ${rel.build} is ready (you have ${mine})` : `You're up to date (build ${mine})`);
   if (typeof renderHome === "function" && document.getElementById("homeView").classList.contains("active")) renderHome();
   return { mine, latest: rel.build, test };
 }
 window.hunterCheckUpdate = checkUpdate;
+/* download + verify in the background; Android installs it when you leave HUNTER */
+let preparing = false;
+async function prepareUpdate(){
+  const u = window.hunterUpdate; if (!u || preparing) return;
+  const st = await hp("updateStatus").catch(() => null);
+  if (st && st.ready >= u.build){ Object.assign(u, { ready: st.ready, canInstall: st.canInstall, silent: st.silent }); return paintHomeIfVisible(); }
+  preparing = true;
+  hpListeners.updProgress = [p => { u.pct = +p; paintHomeIfVisible(); }];
+  try { const r = await hp("updatePrepare", { url: u.url }); Object.assign(u, { ready: r.ready, canInstall: r.canInstall, silent: r.silent }); }
+  catch (e) { u.error = e.message; }
+  finally { preparing = false; hpListeners.updProgress = []; paintHomeIfVisible(); }
+}
+window.hunterInstallUpdate = async () => {
+  try { await hp("updateInstall"); toast("Installing… HUNTER will restart"); }
+  catch (e) { toast(e.message === "allow_installs" ? "Turn on 'Allow from this source' for HUNTER, then come back and tap again." : "Couldn't install: " + e.message); }
+};
+function paintHomeIfVisible(){ if (typeof renderHome === "function" && document.getElementById("homeView").classList.contains("active")) renderHome(); }
+/* after an update: say so once */
+if (NATIVE) hp("status").then(st => { const last = LS.get("hunter.lastBuild", 0), now = +st.versionCode || 0;
+  if (last && now > last) setTimeout(() => toast("Updated to build " + now + " ✓"), 1200); LS.set("hunter.lastBuild", now); }).catch(() => {});
 (function verUi(){
   const info = document.getElementById("verInfo"), btn = document.getElementById("verCheck"); if (!info || !btn) return;
   if (!NATIVE){ info.textContent = "You're using the web version: it always runs the latest pages. Android app updates are at github.com/sagarrv420/hunter/releases."; btn.hidden = true; return; }
   hp("status").then(st => { info.textContent = (String(st.pkg).endsWith(".test") ? "HUNTER Test" : "HUNTER") + " · build " + st.versionCode + " (" + st.versionName + ")"; }).catch(() => {});
-  btn.onclick = async () => { btn.disabled = true; try { await checkUpdate(true); if (window.hunterUpdate) hp("openUrl", { url: window.hunterUpdate.url }); } catch (e) { toast("Couldn't check: " + e.message); } btn.disabled = false; };
+  btn.onclick = async () => { btn.disabled = true; try { await checkUpdate(true); } catch (e) { toast("Couldn't check: " + e.message); } btn.disabled = false; };
+  btn.insertAdjacentHTML("afterend", `<label style="display:flex;gap:10px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="updAuto" style="width:20px;height:20px" ${S.autoUpdate === false ? "" : "checked"}> Install updates automatically when I leave HUNTER</label>`);
+  const au = document.getElementById("updAuto"); au.onchange = () => { S.autoUpdate = au.checked; saveS(); hp("updateAuto", { on: au.checked }).catch(() => {}); };
 })();
 if (NATIVE) setTimeout(() => checkUpdate(false).catch(() => {}), 2500);
 document.addEventListener("visibilitychange", () => { if (NATIVE && document.visibilityState === "visible") checkUpdate(false).catch(() => {}); });

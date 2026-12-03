@@ -376,6 +376,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        visible = true;
         if (!locked) { cover.setVisibility(View.GONE); return; }
         cover.setVisibility(View.VISIBLE);
         if (!promptedThisStart) { promptedThisStart = true; main.postDelayed(this::askUnlock, 350); }
@@ -388,9 +389,15 @@ public class MainActivity extends Activity {
         if (!prompting) cover.setVisibility(View.VISIBLE);
     }
 
+    static volatile boolean visible = false;
+
     @Override
     protected void onStop() {
         super.onStop();
+        visible = false;
+        // a downloaded, verified update installs when you leave HUNTER, never while you're using it
+        if (Updater.readyBuild(this) > 0 && Updater.canInstall(this) && getSharedPreferences("hunter_update", MODE_PRIVATE).getBoolean("auto", true))
+            new Thread(() -> { try { Updater.install(getApplicationContext()); } catch (Exception ignored) { } }).start();
         stoppedAt = SystemClock.elapsedRealtime();
         promptedThisStart = false;
         prompting = false;

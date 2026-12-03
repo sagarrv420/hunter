@@ -194,6 +194,16 @@ function homeProblems(native){
   if (homeBattery && homeBattery.percent <= 20 && !homeBattery.charging) out.push(["warn", `Battery ${homeBattery.percent}%`, null]);
   return out;
 }
+function updBanner(){
+  const u = window.hunterUpdate; if (!u) return "";
+  const line = u.error ? `Download failed (${esc(u.error)}). Tap to try again.`
+    : !u.ready ? (u.pct >= 0 ? `Downloading… ${u.pct}%` : "Downloading in the background…")
+    : !u.canInstall ? "Downloaded. Tap once to allow HUNTER to install its updates."
+    : S.autoUpdate === false ? "Downloaded and checked. Tap to install now."
+    : `Downloaded and checked. Installs when you leave HUNTER${u.silent ? "" : " (one tap to confirm)"}, or tap to install now.`;
+  return `<button class="card" id="updBanner" style="width:100%;text-align:left;color:var(--text);border-color:var(--brand);display:flex;gap:12px;align-items:center;margin-top:12px">
+    <span style="font-size:22px" aria-hidden="true">⬆️</span><span style="flex:1"><b>Update: build ${u.build}</b> <span class="sub">(you have ${u.mine})</span><br><span class="sub">${line}</span></span></button>`;
+}
 function renderHome(){
   const H = document.getElementById("homeView");
   const native = typeof NATIVE !== "undefined" && NATIVE;
@@ -213,8 +223,7 @@ function renderHome(){
       <button class="h2-orb" id="homeScope" aria-label="Talk to HUNTER"><canvas id="homeCanvas"></canvas></button>
     </div>
     ${probs.length ? `<div class="status h2-probs">${probs.map(([c, t], i) => `<button data-prob="${i}"><i class="dot ${c}"></i>${esc(t)}</button>`).join("")}</div>` : ""}
-    ${window.hunterUpdate ? `<button class="card" id="updBanner" style="width:100%;text-align:left;color:var(--text);border-color:var(--brand);display:flex;gap:12px;align-items:center;margin-top:12px">
-      <span style="font-size:22px" aria-hidden="true">⬆️</span><span style="flex:1"><b>Update ready: build ${window.hunterUpdate.build}</b><br><span class="sub">You have build ${window.hunterUpdate.mine}. Tap to download, then install it over this app. Your data stays.</span></span></button>` : ""}
+    ${updBanner()}
     <form class="h2-ask" id="homeAsk"><label for="homeAskIn" class="vh">Log an expense or ask HUNTER</label>
       <input id="homeAskIn" autocomplete="off" placeholder="“lunch 220” or ask anything…" enterkeyhint="send">
       <button type="button" class="h2-mic" id="homeMic" aria-label="Speak">${svg('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>')}</button></form>
@@ -253,7 +262,9 @@ function renderHome(){
   const dm = $h("#dayMoney"); if (dm) dm.onclick = () => HunterExpenses.open("home");
   const as = $h("#allSpends"); if (as) as.onclick = () => HunterExpenses.open("ledger");
   $h("#editTiles").onclick = () => editTiles(native);
-  const ub = $h("#updBanner"); if (ub) ub.onclick = () => hp("openUrl", { url: window.hunterUpdate.url }).catch(e => toast(e.message));
+  const ub = $h("#updBanner"); if (ub) ub.onclick = () => { const u = window.hunterUpdate;
+    if (u.error){ u.error = ""; window.hunterCheckUpdate && window.hunterCheckUpdate(false); return; }
+    if (u.ready) window.hunterInstallUpdate(); else toast("Still downloading…"); };
   if (native && !homeBattery) hp("battery").then(b => { homeBattery = b; if (document.getElementById("homeView").classList.contains("active")) renderHome(); }).catch(() => {});
 }
 function editTiles(native){

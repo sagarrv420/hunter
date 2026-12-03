@@ -307,6 +307,21 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                 }); break;
                 case "widgetUpdate": ExpenseWidget.save(act, a.optString("day"), a.optString("month"), a.optString("today", "₹0"),
                         a.optString("monthTotal", "₹0"), a.optBoolean("hide", false)); reply(id, "ok"); break;
+                case "updatePrepare": bg.execute(() -> {
+                    try {
+                        long b = Updater.prepare(act, a.optString("url"), pct -> event("updProgress", String.valueOf(pct)));
+                        reply(id, updState(b));
+                    } catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
+                case "updateAuto": act.getSharedPreferences("hunter_update", Activity.MODE_PRIVATE).edit().putBoolean("auto", a.optBoolean("on", true)).apply(); reply(id, "ok"); break;
+                case "updateStatus": reply(id, updState(Updater.readyBuild(act))); break;
+                case "updateInstall": main.post(() -> {
+                    if (!Updater.canInstall(act)) {
+                        try { act.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + act.getPackageName()))); } catch (Exception ignored) { }
+                        fail(id, "allow_installs"); return;
+                    }
+                    bg.execute(() -> { try { Updater.install(act); reply(id, "installing"); } catch (Exception e) { fail(id, e.getMessage()); } });
+                }); break;
                 case "takeAction": { JSONObject p = pendingAction; pendingAction = null; reply(id, p); break; }
                 case "remindCancel": ReminderReceiver.cancel(act, a.optString("rid")); reply(id, "cancelled"); break;
                 case "notify": need(id, new String[]{"notify"}, () -> {
@@ -858,6 +873,12 @@ public class Bridge implements WebViewCompat.WebMessageListener {
         JSONObject o = new JSONObject();
         o.put("b64", Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP));
         o.put("w", bmp.getWidth()); o.put("h", bmp.getHeight());
+        return o;
+    }
+
+    private JSONObject updState(long build) {
+        JSONObject o = new JSONObject();
+        try { o.put("ready", build); o.put("canInstall", Updater.canInstall(act)); o.put("silent", Updater.silent(act)); } catch (Exception ignored) { }
         return o;
     }
 
