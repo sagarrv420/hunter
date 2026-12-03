@@ -456,7 +456,7 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 .xp-tbl{width:100%;border-collapse:collapse;font-size:13.5px}.xp-tbl td,.xp-tbl th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}.xp-tbl td.n,.xp-tbl th.n{text-align:right;font-variant-numeric:tabular-nums}
 </style>`);
 
-let view = { tab: "home", more: false, q: "", cat: "", from: "", to: "", tag: "", show: 60, calMonth: null, calDay: null, wk: 0, mo: 0 };
+let view = { tab: "home", more: false, q: "", cat: "", from: "", to: "", tag: "", show: 60, calMonth: null, calDay: null, wk: 0, mo: 0, lm: null };   // lm: Ledger month on screen (null = this month)
 const TABS = [["home", "Overview"], ["ledger", "Ledger"], ["calendar", "Calendar"], ["reports", "Reports"], ["budgets", "Budgets"], ["recurring", "Recurring"], ["more", "Export & sync"]];
 
 function shell(inner){
@@ -534,14 +534,16 @@ function filtered(){
     .sort((a, b) => b.transaction_datetime - a.transaction_datetime);
 }
 function ledgerView(){
-  const list = filtered(), tags = [...new Set(live().flatMap(e => e.tags || []))].sort();
-  let html = `<div class="xp-filters">
+  const byDates = !!(view.from || view.to), m0 = view.lm || startOfMonth(Date.now()), thisM = startOfMonth(Date.now());
+  const list = byDates ? filtered() : filtered().filter(e => e.transaction_datetime >= m0 && e.transaction_datetime < addMonths(m0, 1));
+  const tags = [...new Set(live().flatMap(e => e.tags || []))].sort();
+  let html = (byDates ? "" : `<div class="xp-nav"><button class="chipb" data-xlm="-1" aria-label="Previous month">‹</button><b>${monthName(m0)} · ${inr(sum(list))}</b><button class="chipb" data-xlm="1" aria-label="Next month" ${m0 >= thisM ? "disabled" : ""}>›</button></div>`) + `<div class="xp-filters">
       <input type="search" id="xq" placeholder="Search description, notes, tags" value="${e$(view.q)}" aria-label="Search expenses">
       <select id="xcat" aria-label="Category"><option value="">All categories</option>${CATS.map(c => `<option value="${c.category_id}" ${view.cat === c.category_id ? "selected" : ""}>${e$(c.category_name)}</option>`).join("")}</select>
       ${tags.length ? `<select id="xtag" aria-label="Tag"><option value="">All tags</option>${tags.map(t => `<option ${view.tag === t ? "selected" : ""}>${e$(t)}</option>`).join("")}</select>` : ""}
       <label class="xp-dl">From<input type="date" id="xfrom" value="${e$(view.from)}"></label><label class="xp-dl">To<input type="date" id="xto" value="${e$(view.to)}"></label>
-    </div><div class="sub">${list.length} expense${list.length === 1 ? "" : "s"} · ${inr(sum(list))}${view.q || view.cat || view.tag || view.from || view.to ? ' · <button class="chipb" data-xclear>Clear filters</button>' : ""}</div>`;
-  if (!list.length) return html + '<div class="xp-empty" style="margin-top:10px">Nothing matches.</div>';
+    </div><div class="sub">${list.length} expense${list.length === 1 ? "" : "s"}${byDates ? "" : " in " + monthName(m0)} · ${inr(sum(list))}${view.q || view.cat || view.tag || view.from || view.to ? ' · <button class="chipb" data-xclear>Clear filters</button>' : ""}</div>`;
+  if (!list.length) return html + `<div class="xp-empty" style="margin-top:10px">${byDates || view.q || view.cat || view.tag ? "Nothing matches." : "No expenses in " + monthName(m0) + "."}</div>`;
   let day = "";
   for (const e of list.slice(0, view.show)){
     const d = ymd(e.transaction_datetime);
@@ -697,6 +699,7 @@ function bind(){
   on("[data-xclear]", () => { Object.assign(view, { q: "", cat: "", tag: "", from: "", to: "" }); render(); });
   const qi = q("#xq"); if (qi){ let t; qi.oninput = () => { clearTimeout(t); t = setTimeout(() => { view.q = qi.value; render(); const n = q("#xq"); if (n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); }; }
   for (const [id, k] of [["#xcat", "cat"], ["#xtag", "tag"], ["#xfrom", "from"], ["#xto", "to"]]){ const el = q(id); if (el) el.onchange = () => { view[k] = el.value; render(); }; }
+  on("[data-xlm]", b => { const m = addMonths(view.lm || startOfMonth(Date.now()), +b.dataset.xlm); view.lm = m >= startOfMonth(Date.now()) ? null : m; view.show = 60; render(); });
   on("[data-xcal]", b => { view.calMonth = addMonths(view.calMonth || startOfMonth(Date.now()), +b.dataset.xcal); view.calDay = null; render(); });
   on("[data-xday]", b => { view.calDay = +b.dataset.xday; render(); });
   on("[data-xwk]", b => { view.wk = Math.min(0, view.wk + +b.dataset.xwk); render(); });

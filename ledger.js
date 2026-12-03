@@ -253,15 +253,14 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 .lg-empty{padding:16px 0;color:var(--muted);font-size:14px}
 </style>`);
 
-let view = { period: "6m", month: null, filter: "all", platform: null, cat: null, q: "", show: 40 };
+let view = { mk: null, month: null, filter: "all", platform: null, cat: null, q: "", show: 40 };   // mk: the one month on screen (null = this month)
 const monthKey = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
 const monthLbl = k => new Date(k + "-01T12:00:00").toLocaleDateString([], { month: "short" });
 function periodRange(){
-  const now = new Date();
-  if (view.period === "this") return [new Date(now.getFullYear(), now.getMonth(), 1).getTime(), Date.now() + 1];
-  if (view.period === "last") return [new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime(), new Date(now.getFullYear(), now.getMonth(), 1).getTime()];
-  return [new Date(now.getFullYear(), now.getMonth() - (MONTHS - 1), 1).getTime(), Date.now() + 1];
+  const now = new Date(), k = view.mk || monthKey(now), [y, m] = k.split("-").map(Number);
+  return [new Date(y, m - 1, 1).getTime(), new Date(y, m, 1).getTime()];
 }
+const shiftMonth = (k, d) => { const [y, m] = k.split("-").map(Number); return monthKey(new Date(y, m - 1 + d, 1)); };
 function bars(entries, total, attr, on){
   const max = entries.length ? entries[0][1] : 1;
   return entries.map(([k, v]) => `<button class="lg-row ${on === k ? "on" : ""}" ${attr}="${esc(k)}"><span class="lbl">${esc(k)}</span><span class="trk"><i style="width:${Math.max(2, v / max * 100)}%"></i></span><span class="amt">${inr(v)}</span><span class="pct">${total ? Math.round(v / total * 100) + "%" : ""}</span></button>`).join("");
@@ -284,17 +283,12 @@ function paint(){
     box.querySelector("#lgConnect").onclick = () => { document.querySelector('nav button[data-v="setView"]').click(); setTimeout(() => document.getElementById("gmailCard").scrollIntoView({ behavior: "smooth" }), 150); };
     return;
   }
-  const [a, b] = periodRange();
+  const [a, b] = periodRange(), nowK = monthKey(Date.now()), curK = view.mk || nowK, oldestK = shiftMonth(nowK, -(MONTHS - 1));
   let inP = LEDGER.filter(t => t.date >= a && t.date < b);
-  if (view.month) inP = inP.filter(t => monthKey(t.date) === view.month);
   const out = inP.filter(t => t.type === "debit"), inn = inP.filter(t => t.type === "credit"), bills = inP.filter(t => t.type === "transfer"), selfs = inP.filter(t => t.type === "self");
   const inSrc = Object.entries(inn.reduce((o, t) => (o[t.cat] = (o[t.cat] || 0) + t.amount, o), {})).sort((x, y) => y[1] - x[1]);
   const sum = l => l.reduce((s, t) => s + t.amount, 0);
   const tOut = sum(out), tIn = sum(inn), tBills = sum(bills);
-  // monthly
-  const mk = []; { const d = new Date(a); d.setDate(1); while (d.getTime() < b){ mk.push(monthKey(d)); d.setMonth(d.getMonth() + 1); } }
-  const mOut = {}, mIn = {}; LEDGER.filter(t => t.date >= a && t.date < b).forEach(t => { const k = monthKey(t.date); if (t.type === "debit") mOut[k] = (mOut[k] || 0) + t.amount; if (t.type === "credit") mIn[k] = (mIn[k] || 0) + t.amount; });
-  const mMax = Math.max(1, ...mk.map(k => Math.max(mOut[k] || 0, mIn[k] || 0)));
   // groupings (spend only)
   const group = f => Object.entries(out.reduce((o, t) => (o[f(t)] = (o[f(t)] || 0) + t.amount, o), {})).sort((x, y) => y[1] - x[1]);
   let plats = group(t => t.platform); if (plats.length > 9){ const rest = plats.slice(8).reduce((s, x) => s + x[1], 0); plats = plats.slice(0, 8).concat([["Others", rest]]); }
@@ -305,7 +299,6 @@ function paint(){
   if (view.platform) list = list.filter(t => view.platform === "Others" ? !plats.slice(0, 8).some(p => p[0] === t.platform) : t.platform === view.platform);
   if (view.cat) list = list.filter(t => t.cat === view.cat);
   if (view.q){ const q = view.q.toLowerCase(); list = list.filter(t => (t.merchant + " " + t.platform + " " + t.bank + " " + t.cat + " " + t.amount).toLowerCase().includes(q)); }
-  const P = { "6m": "6 months", this: "This month", last: "Last month" };
   let lastDay = "";
   const rows = list.slice(0, view.show).map(t => {
     const day = new Date(t.date).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: new Date(t.date).getFullYear() !== new Date().getFullYear() ? "numeric" : undefined });
@@ -315,25 +308,22 @@ function paint(){
     return head + `<div class="lg-tx"><b>${esc(t.platform !== "Other" && t.platform !== t.merchant && t.type !== "transfer" ? t.platform + " · " + t.merchant : t.merchant)}</b><span class="v"><i class="sw" style="background:${sw}"></i>${sign}${inr(t.amount)}</span>
       <span class="s">${t.check ? `<button class="lg-tag" data-fix="${esc(t.id)}" style="border:1px solid var(--bad);color:var(--bad);background:none">CRED: check</button>` : ""}<span class="lg-tag">${esc(t.cat)}</span>${t.from ? `<span>from ${esc(t.from)}</span>` : ""}<span>${esc(t.bank)}${t.acct ? " ··" + esc(t.acct) : ""}</span><span>${new Date(t.date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span><span>via ${esc((t.seen || [t.src]).filter((v, i, x) => x.indexOf(v) === i).join(" + "))}</span></span></div>`;
   }).join("");
-  const filtersOn = view.platform || view.cat || view.q || view.filter !== "all" || view.month;
+  const filtersOn = view.platform || view.cat || view.q || view.filter !== "all";
   box.innerHTML = `
   <div class="card">
     <div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0;flex:1">Ledger</h3><button class="btn" id="lgRefresh">${status.loading ? "Updating…" : "Refresh"}</button></div>
     <div class="sub" style="margin:4px 0 10px">${[S.gmail.length ? S.gmail.length + " Gmail account" + (S.gmail.length > 1 ? "s" : "") : "", native ? "bank SMS" : ""].filter(Boolean).join(" + ")}${status.at ? " · updated " + new Date(status.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}${status.errors.length ? `<br><span style="color:var(--bad)">${esc(status.errors.join(" · "))}</span>` : ""}</div>
-    <div class="seg" id="lgSeg">${Object.entries(P).map(([k, v]) => `<button data-p="${k}" class="${view.period === k ? "on" : ""}">${v}</button>`).join("")}</div>
+    <div class="xp-nav" style="display:flex;align-items:center;justify-content:space-between;margin:4px 0 10px">
+      <button class="chipb" id="lgPrev" aria-label="Previous month" ${curK <= oldestK ? "disabled" : ""}>‹</button>
+      <b style="font-size:17px">${new Date(a + 12 * 3600000).toLocaleDateString([], { month: "long", year: "numeric" })}</b>
+      <button class="chipb" id="lgNext" aria-label="Next month" ${curK >= nowK ? "disabled" : ""}>›</button></div>
     <div class="lg-tiles">
-      <div class="lg-tile"><div class="k"><i class="sw" style="background:var(--out)"></i>Money out</div><div class="v">${inr(tOut)}</div><div class="sub">${out.length} payments</div></div>
-      <div class="lg-tile"><div class="k"><i class="sw" style="background:var(--in)"></i>Money in</div><div class="v">${inr(tIn)}</div><div class="sub">${inn.length} credits</div></div>
+      <div class="lg-tile"><div class="k"><i class="sw" style="background:var(--out)"></i>Money out</div><div class="v">${inr(tOut)}</div><div class="sub">${out.length} payment${out.length === 1 ? "" : "s"}</div></div>
+      <div class="lg-tile"><div class="k"><i class="sw" style="background:var(--in)"></i>Money in</div><div class="v">${inr(tIn)}</div><div class="sub">${inn.length} credit${inn.length === 1 ? "" : "s"}</div></div>
       <div class="lg-tile"><div class="k">Net</div><div class="v">${inr(tIn - tOut)}</div><div class="sub">${tIn - tOut >= 0 ? "more in than out" : "more out than in"}</div></div>
       <div class="lg-tile"><div class="k">Card bills paid</div><div class="v">${inr(tBills)}</div><div class="sub">not counted as spend${bills.some(t => t.check) ? ` · <span style="color:var(--bad)">${bills.filter(t => t.check).length} to check</span>` : ""}</div></div>
     </div>
-    ${view.month ? `<div class="hint">Showing ${new Date(view.month + "-01T12:00:00").toLocaleDateString([], { month: "long", year: "numeric" })} only.</div>` : ""}
   </div>
-  ${mk.length > 1 ? `<div class="card" style="margin-top:10px"><h3>Money in vs out by month</h3>
-    <div class="lg-legend"><span><i class="sw" style="background:var(--out)"></i>Out</span><span><i class="sw" style="background:var(--in)"></i>In</span></div>
-    <div class="lg-months">${mk.map(k => `<button class="lg-month ${view.month === k ? "sel" : ""}" data-m="${k}" aria-label="${monthLbl(k)}: out ${inr(mOut[k] || 0)}, in ${inr(mIn[k] || 0)}"><span class="bars"><i style="height:${(mOut[k] || 0) / mMax * 100}%;background:var(--out)"></i><i style="height:${(mIn[k] || 0) / mMax * 100}%;background:var(--in)"></i></span></button>`).join("")}</div>
-    <div class="lg-mlbl">${mk.map(k => `<span>${monthLbl(k)}</span>`).join("")}</div>
-    <div class="lg-cap">${view.month ? monthLbl(view.month) + ": out " + inr(mOut[view.month] || 0) + " · in " + inr(mIn[view.month] || 0) + " · tap again for all months" : "Tap a month to see just that month"}</div></div>` : ""}
   ${inSrc.length ? `<div class="card" style="margin-top:10px;--out:var(--in)"><h3>Money in, by source</h3>${bars(inSrc, tIn, "data-ins", null)}${selfs.length ? `<div class="hint">${(n => n + (n === 1 ? " transfer" : " transfers"))(Math.ceil(selfs.length / 2))} between your own accounts ${selfs.length > 2 ? "are" : "is"} left out of money in and money out.</div>` : ""}</div>` : ""}
   ${plats.length ? `<div class="card" style="margin-top:10px"><h3>Where you spend most</h3>${bars(plats, tOut, "data-pl", view.platform)}<div class="hint">Share of money out. Tap a platform to see its payments.</div></div>` : ""}
   ${cats.length ? `<div class="card" style="margin-top:10px"><h3>By category</h3>${bars(cats, tOut, "data-ct", view.cat)}</div>` : ""}
@@ -349,8 +339,8 @@ function paint(){
   </div>`;
   const $b = s => box.querySelector(s);
   $b("#lgRefresh").onclick = () => loadAll(true);
-  box.querySelectorAll("#lgSeg button").forEach(x => x.onclick = () => { view.period = x.dataset.p; view.month = null; paint(); });
-  box.querySelectorAll("[data-m]").forEach(x => x.onclick = () => { view.month = view.month === x.dataset.m ? null : x.dataset.m; paint(); });
+  $b("#lgPrev").onclick = () => { view.mk = shiftMonth(curK, -1); view.show = 40; paint(); };
+  $b("#lgNext").onclick = () => { const n = shiftMonth(curK, 1); view.mk = n >= nowK ? null : n; view.show = 40; paint(); };
   box.querySelectorAll("[data-pl]").forEach(x => x.onclick = () => { view.platform = view.platform === x.dataset.pl ? null : x.dataset.pl; view.filter = "out"; paint(); $b(".lg-tools").scrollIntoView({ behavior: "smooth", block: "start" }); });
   box.querySelectorAll("[data-ct]").forEach(x => x.onclick = () => { view.cat = view.cat === x.dataset.ct ? null : x.dataset.ct; view.filter = "out"; paint(); });
   box.querySelectorAll("#lgF button").forEach(x => x.onclick = () => { view.filter = x.dataset.f; paint(); });
