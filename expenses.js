@@ -87,6 +87,7 @@ async function boot(){
   SETTINGS = Object.assign({ week_start_day: 1, reminder_enabled: false, reminder_time: "21:00", backup_preference: "drive" }, META.settings || {});
   ready = true; readyWaiters.splice(0).forEach(r => r());
   await runRecurring();
+  pushWidget();
   if (currentPanel === "home" && document.querySelector("#toolsView .tgrid")) renderTools();
   if (typeof renderHome === "function" && document.getElementById("homeView").classList.contains("active")) renderHome();
 }
@@ -127,7 +128,13 @@ async function deleteExpense(e){
   changed();
 }
 let changeT = null;
-function changed(){ clearTimeout(changeT); changeT = setTimeout(() => { if (window.HunterSync) HunterSync.soon(); }, 1500); }
+function changed(){ clearTimeout(changeT); changeT = setTimeout(() => { pushWidget(); if (window.HunterSync) HunterSync.soon(); }, 1500); }
+/* home-screen widget gets only the two totals (or nothing readable if you hide amounts) */
+function pushWidget(){
+  if (typeof NATIVE === "undefined" || !NATIVE || !ready) return;
+  const t = totalsNow(), now = Date.now();
+  hp("widgetUpdate", { day: ymd(now), month: ym(now), today: inr(t.today), monthTotal: inr(t.month), hide: !!SETTINGS.widget_hide }).catch(() => {});
+}
 
 /* ======================= categories that learn ======================= */
 /* Every time you save "Swiggy" as Food, HUNTER remembers it for chat entries and Gmail/SMS suggestions. */
@@ -632,6 +639,7 @@ function moreView(){
       <div class="sub" style="margin-top:8px">Encrypted backup file (everything, including receipts): Settings → Backup. Last backup: <b>${lb ? fmtDate(lb) + " " + fmtTime(lb) : "never"}</b>.</div></div>
     <div class="card" style="margin-top:10px"><b>Settings</b>
       <div class="xp-filters" style="margin-top:8px;align-items:center"><label for="xwks" style="font-size:14px">Week starts on</label><select id="xwks">${[1, 0, 6].map(d => `<option value="${d}" ${weekStartDay() === d ? "selected" : ""}>${new Date(2024, 0, 7 + d).toLocaleDateString([], { weekday: "long" })}</option>`).join("")}</select></div>
+      <label class="xp-chk"><input type="checkbox" id="xwhide" ${SETTINGS.widget_hide ? "checked" : ""}> Hide amounts on the home-screen widget</label>
       <div class="sub">Categories: ${activeCats().map(c => c.icon + " " + e$(c.category_name)).join(" · ")}. Dates and totals use this phone's time zone (${e$(Intl.DateTimeFormat().resolvedOptions().timeZone || "local")}).</div></div>`;
 }
 
@@ -701,6 +709,7 @@ function bind(){
     if (k === "month"){ z = addMonths(a, 1); title = "Monthly statement · " + monthName(a); } else { z = a + 7 * DAY; title = "Weekly statement · " + fmtDate(a) + " to " + fmtDate(z - DAY); }
     exportPdf(inRange(a, z).sort((x, y) => x.transaction_datetime - y.transaction_datetime), title, a, z); });
   on("[data-xremsave]", saveReminder);
+  const wh = q("#xwhide"); if (wh) wh.onchange = async () => { SETTINGS.widget_hide = wh.checked; await setMeta("settings", SETTINGS); pushWidget(); toast(wh.checked ? "Widget amounts hidden" : "Widget shows amounts"); };
   const wk = q("#xwks"); if (wk) wk.onchange = async () => { SETTINGS.week_start_day = +wk.value; await setMeta("settings", SETTINGS); toast("Week start saved"); };
   on("[data-xsync]", () => window.HunterSync && HunterSync.now(true));
   if (window.HunterSync && q("#xsyncbox")) HunterSync.bindPanel(q("#xsyncbox"));

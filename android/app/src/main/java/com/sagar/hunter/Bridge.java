@@ -305,6 +305,8 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                 case "ocr": bg.execute(() -> {
                     try { reply(id, ocr(a.optString("data"))); } catch (Exception e) { fail(id, "ocr: " + e.getMessage()); }
                 }); break;
+                case "widgetUpdate": ExpenseWidget.save(act, a.optString("day"), a.optString("month"), a.optString("today", "₹0"),
+                        a.optString("monthTotal", "₹0"), a.optBoolean("hide", false)); reply(id, "ok"); break;
                 case "takeAction": { JSONObject p = pendingAction; pendingAction = null; reply(id, p); break; }
                 case "remindCancel": ReminderReceiver.cancel(act, a.optString("rid")); reply(id, "cancelled"); break;
                 case "notify": need(id, new String[]{"notify"}, () -> {

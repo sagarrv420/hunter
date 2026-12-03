@@ -75,6 +75,13 @@
         </activity>
 
         <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <!-- home-screen widget: exported because Android's launcher must be able to update it; it only redraws totals -->
+        <receiver android:name=".ExpenseWidget" android:exported="true" android:label="${appLabel} spends">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
 
         <receiver android:name=".BootReceiver" android:exported="false">
             <intent-filter>
