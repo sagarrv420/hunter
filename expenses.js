@@ -15,6 +15,7 @@ const CATS0 = [
   { category_id: "shopping", category_name: "Shopping", icon: "🛍️" },
   { category_id: "groceries", category_name: "Groceries", icon: "🥬" },
   { category_id: "electronics", category_name: "Electronics", icon: "🔌" },
+  { category_id: "bills", category_name: "Bills & recharges", icon: "🧾" },
   { category_id: "other", category_name: "Other / Miscellaneous", icon: "📦" }
 ];
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -81,7 +82,12 @@ async function boot(){
   const meta = await getAll("meta"); meta.forEach(m => META[m.k] = m.v);
   EXP = await getAll("expenses"); RULES = await getAll("rules"); BUDGETS = await getAll("budgets");
   if (!META.categories){
-    await setMeta("categories", CATS0.map((c, i) => Object.assign({ is_active: true, sort_order: i }, c)));
+    await saveCats(CATS0.map((c, i) => Object.assign({ is_active: true, sort_order: i }, c)), true);
+  } else if (!META.categories.some(c => c.category_id === "bills")){
+    // existing phones: add Bills just before Other
+    const list = META.categories.slice(), other = list.find(c => c.category_id === "other");
+    list.push(Object.assign({ is_active: true, sort_order: other ? other.sort_order - 0.5 : list.length }, CATS0.find(c => c.category_id === "bills")));
+    await saveCats(list);
   }
   CATS = META.categories;
   SETTINGS = Object.assign({ week_start_day: 1, reminder_enabled: false, reminder_time: "21:00", backup_preference: "drive" }, META.settings || {});
@@ -90,6 +96,25 @@ async function boot(){
   pushWidget();
   if (currentPanel === "home" && document.querySelector("#toolsView .tgrid")) renderTools();
   if (typeof renderHome === "function" && document.getElementById("homeView").classList.contains("active")) renderHome();
+}
+
+/* ======================= categories (SRS 3: centrally managed; ids never change, so old expenses keep their meaning) ======================= */
+async function saveCats(list, asDefault){
+  const prev = await getOne("meta", "categories");
+  const rec = asDefault ? { k: "categories", v: list, updated_at: 0, version: 0, sync_status: "synced" }   // starting list: any synced list wins over it
+    : { k: "categories", v: list, updated_at: Date.now(), version: ((prev && prev.version) || 0) + 1, sync_status: "pending" };
+  await put("meta", rec); META.categories = list; CATS = list; changed();
+}
+async function addCategory(name){
+  const clean = String(name || "").replace(/\s+/g, " ").trim().slice(0, 30);
+  if (!clean) return null;
+  const hit = CATS.find(c => norm(c.category_name) === norm(clean));
+  if (hit){ if (!hit.is_active) await saveCats(CATS.map(c => c === hit ? Object.assign({}, c, { is_active: true }) : c)); return hit.category_id; }
+  const other = CATS.find(c => c.category_id === "other");
+  const c = { category_id: "c_" + uid().replace(/-/g, "").slice(0, 10), category_name: clean.replace(/^\w/, x => x.toUpperCase()), icon: "🏷️",
+    is_active: true, custom: true, sort_order: (other ? other.sort_order : CATS.length) - 0.01 * (CATS.filter(x => x.custom).length + 1) };
+  await saveCats(CATS.concat([c]));
+  return c.category_id;
 }
 
 /* ======================= records ======================= */
@@ -258,7 +283,7 @@ async function generateOccurrence(r, p){
 }
 
 /* ======================= Gmail / SMS suggestions ======================= */
-const LEDGER_CAT = { Food: "food", Groceries: "groceries", Shopping: "shopping", Travel: "travel", Fuel: "fuel" };
+const LEDGER_CAT = { Food: "food", Groceries: "groceries", Shopping: "shopping", Travel: "travel", Fuel: "fuel", "Bills & recharge": "bills" };
 function suggestions(){
   const L = (window.HunterLedger && HunterLedger.list()) || [], dismissed = META.suggestDismissed || {};
   const used = new Set(EXP.map(e => e.source_ref).filter(Boolean)), since = Date.now() - 45 * DAY;
@@ -275,7 +300,8 @@ const KW = [
   ["travel", /\b(uber|ola|rapido|auto|cab|taxi|bus|train|metro|flight|ticket|toll|parking|travel|fastag)\b/],
   ["groceries", /\b(grocer(y|ies)|vegetables?|veggies|fruits?|milk|dmart|bigbasket|blinkit|zepto|instamart|kirana|rice|atta|sabzi)\b/],
   ["electronics", /\b(phone|mobile|laptop|charger|cable|headphones?|earphones?|earbuds|mouse|keyboard|tv|electronics?|gadget)\b/],
-  ["shopping", /\b(amazon|flipkart|myntra|ajio|meesho|clothes|shirt|shoes|jeans|shopping|dress|bag|gift)\b/]
+  ["shopping", /\b(amazon|flipkart|myntra|ajio|meesho|clothes|shirt|shoes|jeans|shopping|dress|bag)\b/],
+  ["bills", /\b(bills?|electricity|current|bescom|water|gas|cylinder|rent|recharge|wifi|broadband|internet|jio|airtel|vi|bsnl|dth|tata ?play|emi|insurance|premium|maintenance|subscription)\b/]
 ];
 const VERB = /\b(spent|spend|paid|pay|expense|kharcha?|kharchi|bought|purchase[ds]?)\b/;
 function parseExpense(text){
@@ -289,13 +315,15 @@ function parseExpense(text){
   const words = t.replace(nums[0][0], " ").split(/\s+/).filter(Boolean);
   const hasVerb = VERB.test(t), kwCat = (KW.find(([, re]) => re.test(t)) || [])[0];
   const learnedCat = learned(t.replace(nums[0][0], " "));
-  if (!hasVerb && !(words.length <= 4 && (kwCat || learnedCat))) return null;
+  const rest = norm(t.replace(nums[0][0], " "));
+  const named = CATS.filter(c => c.is_active && c.category_id !== "other").find(c => rest.split(" ").some(w => w.length > 2 && norm(c.category_name).split(" ").includes(w)) || rest === norm(c.category_name));
+  if (!hasVerb && !(words.length <= 4 && (kwCat || learnedCat || named))) return null;
   const when = /\byesterday\b|\bkal\b|\bninna\b|\bnenna\b/.test(t) ? Date.now() - DAY : Date.now();
   let desc = raw.replace(nums[0][0].trim(), " ")
     .replace(/\b(spent|spend|paid|pay|expense|add|kharcha?|kharchi|bought|purchased?|on|for|of|ka|ki|ke|rs\.?|rupees?|inr|today|yesterday|kal|ninna|nenna|i|my|a|an|the)\b/gi, " ")
     .replace(/[₹\/-]+/g, " ").replace(/\s+/g, " ").trim();
   const nameCat = (CATS.find(c => norm(desc) === norm(c.category_name) || norm(desc) === c.category_id) || {}).category_id;
-  const category_id = learnedCat || nameCat || kwCat || "other";
+  const category_id = learnedCat || nameCat || (named && named.custom ? named.category_id : null) || kwCat || (named && named.category_id) || "other";
   if (!desc || nameCat) desc = desc || catOf(category_id).category_name;
   desc = desc.replace(/\b\w/g, c => c.toUpperCase()).slice(0, 80);
   return { amount, category_id, description: desc, transaction_datetime: when };
@@ -640,7 +668,12 @@ function moreView(){
     <div class="card" style="margin-top:10px"><b>Settings</b>
       <div class="xp-filters" style="margin-top:8px;align-items:center"><label for="xwks" style="font-size:14px">Week starts on</label><select id="xwks">${[1, 0, 6].map(d => `<option value="${d}" ${weekStartDay() === d ? "selected" : ""}>${new Date(2024, 0, 7 + d).toLocaleDateString([], { weekday: "long" })}</option>`).join("")}</select></div>
       <label class="xp-chk"><input type="checkbox" id="xwhide" ${SETTINGS.widget_hide ? "checked" : ""}> Hide amounts on the home-screen widget</label>
-      <div class="sub">Categories: ${activeCats().map(c => c.icon + " " + e$(c.category_name)).join(" · ")}. Dates and totals use this phone's time zone (${e$(Intl.DateTimeFormat().resolvedOptions().timeZone || "local")}).</div></div>`;
+      <div class="sub">Dates and totals use this phone's time zone (${e$(Intl.DateTimeFormat().resolvedOptions().timeZone || "local")}).</div></div>
+    <div class="card" style="margin-top:10px"><b>Categories</b><div class="sub">Rename or hide any category. Past expenses keep their category even after a rename.</div>
+      ${CATS.slice().sort((a, b) => a.sort_order - b.sort_order).map(c => `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)">
+        <span aria-hidden="true">${c.icon}</span><span style="flex:1;${c.is_active ? "" : "color:var(--muted);text-decoration:line-through"}">${e$(c.category_name)}</span>
+        <button class="chipb" data-xcren="${e$(c.category_id)}">Rename</button>${c.category_id === "other" ? "" : `<button class="chipb" data-xchide="${e$(c.category_id)}">${c.is_active ? "Hide" : "Show"}</button>`}</div>`).join("")}
+      <div class="xp-filters" style="margin-top:10px"><input id="xcnew" maxlength="30" placeholder="New category, e.g. Medical" aria-label="New category name"><button class="btn primary" data-xcadd>Add</button></div></div>`;
 }
 
 /* ---------- render ---------- */
@@ -709,6 +742,12 @@ function bind(){
     if (k === "month"){ z = addMonths(a, 1); title = "Monthly statement · " + monthName(a); } else { z = a + 7 * DAY; title = "Weekly statement · " + fmtDate(a) + " to " + fmtDate(z - DAY); }
     exportPdf(inRange(a, z).sort((x, y) => x.transaction_datetime - y.transaction_datetime), title, a, z); });
   on("[data-xremsave]", saveReminder);
+  on("[data-xcadd]", async () => { const n = q("#xcnew").value.trim(); if (!n) { q("#xcnew").focus(); return; } await addCategory(n); toast("Category added: " + n); render(); });
+  on("[data-xcren]", async b => { const c = CATS.find(x => x.category_id === b.dataset.xcren); if (!c) return;
+    const n = (prompt("New name for " + c.category_name, c.category_name) || "").replace(/\s+/g, " ").trim().slice(0, 30); if (!n || n === c.category_name) return;
+    if (CATS.some(x => x !== c && norm(x.category_name) === norm(n))) { toast("There's already a category called " + n); return; }
+    await saveCats(CATS.map(x => x === c ? Object.assign({}, x, { category_name: n }) : x)); toast("Renamed to " + n); render(); });
+  on("[data-xchide]", async b => { await saveCats(CATS.map(x => x.category_id === b.dataset.xchide ? Object.assign({}, x, { is_active: !x.is_active }) : x)); render(); });
   const wh = q("#xwhide"); if (wh) wh.onchange = async () => { SETTINGS.widget_hide = wh.checked; await setMeta("settings", SETTINGS); pushWidget(); toast(wh.checked ? "Widget amounts hidden" : "Widget shows amounts"); };
   const wk = q("#xwks"); if (wk) wk.onchange = async () => { SETTINGS.week_start_day = +wk.value; await setMeta("settings", SETTINGS); toast("Week start saved"); };
   on("[data-xsync]", () => window.HunterSync && HunterSync.now(true));
@@ -727,6 +766,8 @@ async function openSheet(e, preset){
   sheetEl.innerHTML = `<div><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${e ? "Edit expense" : "Add expense"}</h3><button class="chipb" data-xclose aria-label="Close">✕</button></div>
     <label for="xa">Amount (₹)</label><input id="xa" class="xp-amt" inputmode="decimal" autocomplete="off" placeholder="0" value="${v.amount ? rupees(v.amount) : ""}">
     <label>Category</label><div class="xp-chips" id="xc">${activeCats().concat(CATS.filter(c => !c.is_active && c.category_id === v.category_id)).map(c => `<button class="chipb ${v.category_id === c.category_id ? "on" : ""}" data-c="${c.category_id}">${c.icon} ${e$(c.category_name)}</button>`).join("")}</div>
+    <div id="xoth" ${v.category_id === "other" ? "" : "hidden"}><label for="xcn">Type a category (optional)</label>
+      <input id="xcn" maxlength="30" placeholder="e.g. Medical, Gift, Rent, Education"><div class="sub">It's saved as a new category you can pick next time.</div></div>
     <label for="xd">Description</label><input id="xd" maxlength="140" placeholder="e.g. Petrol" value="${e$(v.description)}">
     <label for="xt">Date & time</label><input id="xt" type="datetime-local" value="${localInput(v.transaction_datetime)}">
     <label for="xg">Tags (optional, comma separated)</label><input id="xg" placeholder="office lunch, weekend trip" value="${e$((v.tags || []).join(", "))}">
@@ -737,11 +778,12 @@ async function openSheet(e, preset){
     <div class="xp-err" id="xerr" role="alert"></div>
     <div class="inline" style="margin-top:10px"><button class="btn primary" data-xsave style="flex:1;min-height:48px">Save</button>${e ? '<button class="btn danger" data-xdel>Delete</button>' : ""}</div></div>`;
   document.body.appendChild(sheetEl);
-  const q = s => sheetEl.querySelector(s);
-  sheetEl.addEventListener("click", ev => { if (ev.target === sheetEl) closeSheet(); });
+  const el = sheetEl, q = s => el.querySelector(s);
+  sheetEl.addEventListener("click", ev => { if (ev.target === el) closeSheet(); });
   q("[data-xclose]").onclick = closeSheet;
-  sheetEl.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { v.category_id = b.dataset.c; sheetEl.querySelectorAll("[data-c]").forEach(x => x.classList.toggle("on", x === b)); });
-  sheetEl.querySelectorAll("[data-xrcpt]").forEach(b => b.onclick = () => { const r = receipts.find(x => x.receipt_id === b.dataset.xrcpt); if (r) showReceipt(r.blob); });
+  el.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { v.category_id = b.dataset.c; el.querySelectorAll("[data-c]").forEach(x => x.classList.toggle("on", x === b));
+    q("#xoth").hidden = v.category_id !== "other"; if (v.category_id === "other") q("#xcn").focus(); });
+  el.querySelectorAll("[data-xrcpt]").forEach(b => b.onclick = () => { const r = receipts.find(x => x.receipt_id === b.dataset.xrcpt); if (r) showReceipt(r.blob); });
   const scan = async blob => {
     const hint = q("#xocr"); if (typeof NATIVE === "undefined" || !NATIVE) return;
     hint.textContent = "Reading the receipt…";
@@ -751,7 +793,7 @@ async function openSheet(e, preset){
       if (r.amount && !q("#xa").value) q("#xa").value = rupees(r.amount);
       if (r.merchant && !q("#xd").value) q("#xd").value = r.merchant;
       const lc = r.merchant && learned(r.merchant);
-      if (lc && !v.category_id){ v.category_id = lc; sheetEl.querySelectorAll("[data-c]").forEach(x => x.classList.toggle("on", x.dataset.c === lc)); }
+      if (lc && !v.category_id){ v.category_id = lc; el.querySelectorAll("[data-c]").forEach(x => x.classList.toggle("on", x.dataset.c === lc)); }
       hint.textContent = `Read from the photo: ${r.amount ? inr(r.amount) : "no amount"}${r.merchant ? " · " + r.merchant : ""}. Check before saving.`;
     } catch (err) { hint.textContent = "Couldn't read the photo: " + err.message; }
   };
@@ -763,11 +805,12 @@ async function openSheet(e, preset){
   if (newBlob){ q("#xr").insertAdjacentHTML("afterbegin", `<img class="xp-thumb" alt="Shared photo" src="${URL.createObjectURL(newBlob)}">`); if (!v.amount) scan(newBlob); }
   q("[data-xcam]").onclick = () => takePhoto("environment");
   q("[data-xpick]").onclick = () => takePhoto(null);
-  setTimeout(() => { if (!e) q("#xa").focus(); }, 60);
+  setTimeout(() => { if (!e && el.isConnected) q("#xa").focus(); }, 60);
   q("[data-xsave]").onclick = async () => {
     const amount = toPaise(q("#xa").value), err = q("#xerr");
     if (!(amount > 0)) { err.textContent = "Enter an amount greater than zero, like 150 or 99.50."; q("#xa").focus(); return; }
     if (!v.category_id) { err.textContent = "Choose a category."; return; }
+    if (v.category_id === "other" && q("#xcn").value.trim()) v.category_id = await addCategory(q("#xcn").value);
     const t = q("#xt").value ? new Date(q("#xt").value).getTime() : Date.now();
     try {
       const fields = { amount, category_id: v.category_id, description: q("#xd").value, notes: q("#xn").value, tags: q("#xg").value.split(","), transaction_datetime: t };
@@ -797,7 +840,7 @@ function ruleSheet(r){
     <label for="rday">Day of month (1–31; short months use their last day)</label><input id="rday" type="number" min="1" max="31" value="${v.due_day}">
     <div class="xp-err" id="rerr"></div><div class="inline" style="margin-top:10px"><button class="btn primary" data-rsave>Save rule</button><button class="btn" data-rclose>Cancel</button></div></div>`;
   document.body.appendChild(sheetEl);
-  const q = s => sheetEl.querySelector(s);
+  const el = sheetEl, q = s => el.querySelector(s);
   q("[data-rclose]").onclick = closeSheet;
   q("[data-rsave]").onclick = async () => {
     const amt = toPaise(q("#ra").value), day = +q("#rday").value, d = q("#rd").value.trim();
@@ -924,8 +967,9 @@ function daySummary(){
 window.HunterExpenses = {
   dump, load, whenReady, daySummary, open: tab => { document.querySelector('nav button[data-v="toolsView"]').click(); view.tab = tab || "home"; openPanel("expenses"); },
   _internal: { get EXP(){ return EXP; }, get RULES(){ return RULES; }, get BUDGETS(){ return BUDGETS; }, get META(){ return META; },
-    put, getAll, getOne, setMeta, runRecurring, parseExpense, learned, readReceipt, saveExpense, deleteExpense, detectRecurring, totalsNow, budgetStatus, inRange, sum, catOf,
-    reload: async () => { EXP = await getAll("expenses"); RULES = await getAll("rules"); BUDGETS = await getAll("budgets"); }, render: () => currentPanel === "expenses" && render() }
+    put, getAll, getOne, setMeta, runRecurring, parseExpense, learned, readReceipt, addCategory, saveCats, get CATS(){ return CATS; }, saveExpense, deleteExpense, detectRecurring, totalsNow, budgetStatus, inRange, sum, catOf,
+    reload: async () => { EXP = await getAll("expenses"); RULES = await getAll("rules"); BUDGETS = await getAll("budgets");
+      const c = await getOne("meta", "categories"); if (c && c.v){ META.categories = c.v; CATS = c.v; } }, render: () => currentPanel === "expenses" && render() }
 };
 const _rt = renderTools;
 renderTools = function(){

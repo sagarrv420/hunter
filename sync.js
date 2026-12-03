@@ -11,7 +11,7 @@ const NATIVE_OK = () => typeof NATIVE !== "undefined" && NATIVE;
 const b64e = u8 => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const X = () => HunterExpenses._internal;
-const KINDS = { expense: ["expenses", "expense_id"], rule: ["rules", "recurring_id"], budget: ["budgets", "budget_id"], receipt: ["receipts", "receipt_id"] };
+const KINDS = { expense: ["expenses", "expense_id"], rule: ["rules", "recurring_id"], budget: ["budgets", "budget_id"], receipt: ["receipts", "receipt_id"], cat: ["meta", "k"] };
 
 /* ---------- key: derived from the passphrase, kept wrapped by Android Keystore ---------- */
 async function deriveRaw(pass, scriptKey){
@@ -58,7 +58,8 @@ async function syncOnce(){
   const changes = [];
   for (const [kind, [store, idk]] of Object.entries(KINDS)){
     for (const r of await I.getAll(store)){
-      if (r.sync_status === "synced") continue;
+      if (kind === "cat" && r.k !== "categories") continue;          // from the meta store only the category list is shared
+      if (r.sync_status === "synced" || (kind === "cat" && !r.sync_status)) continue;
       let payload = Object.assign({}, r); delete payload.sync_status;
       if (kind === "receipt"){ delete payload.blob; payload.data = r.blob ? await blobToB64(r.blob) : null; }
       changes.push({ kind, id: r[idk], u: r.updated_at || 0, ver: r.version || 0, del: !!r.is_deleted, d: await enc(payload) });
