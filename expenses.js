@@ -114,6 +114,7 @@ async function saveExpense(fields, existing){
   for (const k of ["source", "source_ref", "recurring_rule_id", "occurrence_key", "receipt_ids"]) if (k in fields) e[k] = fields[k];
   await put("expenses", e);
   const i = EXP.findIndex(x => x.expense_id === e.expense_id); if (i >= 0) EXP[i] = e; else EXP.push(e);
+  if (e.source !== "recurring" && norm(e.description)) learn(e.description, e.category_id);
   changed(); checkBudgets(e);
   return e;
 }
@@ -126,6 +127,21 @@ async function deleteExpense(e){
 }
 let changeT = null;
 function changed(){ clearTimeout(changeT); changeT = setTimeout(() => { if (window.HunterSync) HunterSync.soon(); }, 1500); }
+
+/* ======================= categories that learn ======================= */
+/* Every time you save "Swiggy" as Food, HUNTER remembers it for chat entries and Gmail/SMS suggestions. */
+function learn(text, cat){
+  const k = norm(text); if (!k || k.length > 60) return;
+  const L = Object.assign({}, META.learn || {}); if (L[k] === cat) return;
+  L[k] = cat; setMeta("learn", L);
+}
+function learned(text){
+  const L = META.learn || {}, t = norm(text); if (!t) return null;
+  if (L[t]) return L[t];
+  let best = null;                                  // longest remembered phrase found inside the text
+  for (const k of Object.keys(L)) if (k.length >= 3 && (" " + t + " ").includes(" " + k + " ") && (!best || k.length > best.length)) best = k;
+  return best ? L[best] : null;
+}
 
 /* ======================= totals ======================= */
 const sum = list => list.reduce((a, e) => a + e.amount, 0);
@@ -239,8 +255,59 @@ function suggestions(){
   const L = (window.HunterLedger && HunterLedger.list()) || [], dismissed = META.suggestDismissed || {};
   const used = new Set(EXP.map(e => e.source_ref).filter(Boolean)), since = Date.now() - 45 * DAY;
   return L.filter(t => t.type === "debit" && t.date >= since && !dismissed[t.id] && !used.has(t.id) && t.amount > 0)
-    .slice(0, 40).map(t => ({ t, category_id: /croma|reliance digital|apple|samsung|vijay sales/i.test(t.platform + " " + t.merchant) ? "electronics" : (LEDGER_CAT[t.cat] || "other") }));
+    .slice(0, 40).map(t => ({ t, category_id: learned(t.merchant) || learned(t.platform) ||
+      (/croma|reliance digital|apple|samsung|vijay sales/i.test(t.platform + " " + t.merchant) ? "electronics" : (LEDGER_CAT[t.cat] || "other")) }));
 }
+
+/* ======================= chat & voice entry ======================= */
+/* "spent 150 on petrol", "lunch 220", "paid ₹499 for netflix", "auto 80 yesterday", "petrol ka 500 kharcha" */
+const KW = [
+  ["fuel", /\b(petrol|diesel|fuel|cng|bunk|pump)\b/],
+  ["food", /\b(lunch|dinner|breakfast|snacks?|tea|chai|coffee|food|meal|swiggy|zomato|biryani|pizza|burger|restaurant|hotel|juice|dosa|idli|tiffin|canteen)\b/],
+  ["travel", /\b(uber|ola|rapido|auto|cab|taxi|bus|train|metro|flight|ticket|toll|parking|travel|fastag)\b/],
+  ["groceries", /\b(grocer(y|ies)|vegetables?|veggies|fruits?|milk|dmart|bigbasket|blinkit|zepto|instamart|kirana|rice|atta|sabzi)\b/],
+  ["electronics", /\b(phone|mobile|laptop|charger|cable|headphones?|earphones?|earbuds|mouse|keyboard|tv|electronics?|gadget)\b/],
+  ["shopping", /\b(amazon|flipkart|myntra|ajio|meesho|clothes|shirt|shoes|jeans|shopping|dress|bag|gift)\b/]
+];
+const VERB = /\b(spent|spend|paid|pay|expense|kharcha?|kharchi|bought|purchase[ds]?)\b/;
+function parseExpense(text){
+  const raw = String(text || "").trim(), t = raw.toLowerCase();
+  if (!t || t.length > 120 || /\?$/.test(t) || /^(remind|call|sms|send|text|message|set|show|open|what|how|why|who|when|where|is|are|can|could|tell)\b/.test(t)) return null;
+  if (/\b(at|by|in|after)\s+\d|\d\s*(am|pm|:\d|min|mins|minutes?|hours?|hrs?|km|kg|g|ml|l|%|th|st|nd|rd)\b/.test(t)) return null;
+  const nums = [...t.matchAll(/(?:₹|rs\.?|inr)?\s*(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?\s*(?:₹|rs\.?|rupees?|\/-)?/g)];
+  if (nums.length !== 1) return null;
+  const amount = toPaise(nums[0][1].replace(/,/g, "") + (nums[0][2] ? "." + nums[0][2] : ""));
+  if (!(amount >= 100)) return null;                          // at least ₹1
+  const words = t.replace(nums[0][0], " ").split(/\s+/).filter(Boolean);
+  const hasVerb = VERB.test(t), kwCat = (KW.find(([, re]) => re.test(t)) || [])[0];
+  const learnedCat = learned(t.replace(nums[0][0], " "));
+  if (!hasVerb && !(words.length <= 4 && (kwCat || learnedCat))) return null;
+  const when = /\byesterday\b|\bkal\b|\bninna\b|\bnenna\b/.test(t) ? Date.now() - DAY : Date.now();
+  let desc = raw.replace(nums[0][0].trim(), " ")
+    .replace(/\b(spent|spend|paid|pay|expense|add|kharcha?|kharchi|bought|purchased?|on|for|of|ka|ki|ke|rs\.?|rupees?|inr|today|yesterday|kal|ninna|nenna|i|my|a|an|the)\b/gi, " ")
+    .replace(/[₹\/-]+/g, " ").replace(/\s+/g, " ").trim();
+  const nameCat = (CATS.find(c => norm(desc) === norm(c.category_name) || norm(desc) === c.category_id) || {}).category_id;
+  const category_id = learnedCat || nameCat || kwCat || "other";
+  if (!desc || nameCat) desc = desc || catOf(category_id).category_name;
+  desc = desc.replace(/\b\w/g, c => c.toUpperCase()).slice(0, 80);
+  return { amount, category_id, description: desc, transaction_datetime: when };
+}
+async function expenseFromChat(text, voice){
+  if (!ready) return false;
+  const p = parseExpense(text); if (!p) return false;
+  const e = await saveExpense(Object.assign({ source: "chat" }, p), null);
+  const c = catOf(e.category_id);
+  phoneOut(text, `💰 Saved <b>${inr(e.amount)}</b> · ${c.icon} ${e$(c.category_name)} · ${e$(e.description)}${e.transaction_datetime < startOfDay(Date.now()) ? " · yesterday" : ""}
+    <div class="meta"><button data-xu="${e$(e.expense_id)}">Undo</button><button data-xe="${e$(e.expense_id)}">Edit</button><button data-xg>Open Expenses</button></div>`,
+    voice ? `Saved ${Math.round(e.amount / 100)} rupees for ${c.category_name}.` : null);
+  return true;
+}
+document.getElementById("msgs").addEventListener("click", async ev => {
+  const u = ev.target.closest("[data-xu]"), ed = ev.target.closest("[data-xe]"), g = ev.target.closest("[data-xg]");
+  if (u){ const e = EXP.find(x => x.expense_id === u.dataset.xu && !x.is_deleted); if (e){ await deleteExpense(e); u.parentNode.textContent = "Removed."; toast("Expense removed"); } }
+  if (ed){ const e = EXP.find(x => x.expense_id === ed.dataset.xe && !x.is_deleted); if (e) openSheet(e); }
+  if (g){ document.querySelector('nav button[data-v="toolsView"]').click(); view.tab = "home"; openPanel("expenses"); }
+});
 
 /* ======================= receipts (SRS 12) ======================= */
 const RECEIPT_MAX_IN = 15 * 1024 * 1024;
@@ -782,7 +849,7 @@ async function load(d){
 window.HunterExpenses = {
   dump, load, whenReady,
   _internal: { get EXP(){ return EXP; }, get RULES(){ return RULES; }, get BUDGETS(){ return BUDGETS; }, get META(){ return META; },
-    put, getAll, getOne, setMeta, runRecurring, saveExpense, deleteExpense, detectRecurring, totalsNow, budgetStatus, inRange, sum, catOf,
+    put, getAll, getOne, setMeta, runRecurring, parseExpense, learned, saveExpense, deleteExpense, detectRecurring, totalsNow, budgetStatus, inRange, sum, catOf,
     reload: async () => { EXP = await getAll("expenses"); RULES = await getAll("rules"); BUDGETS = await getAll("budgets"); }, render: () => currentPanel === "expenses" && render() }
 };
 const _rt = renderTools;
@@ -798,6 +865,8 @@ renderTools = function(){
     }
   }
 };
+const prevIntercept = window.hunterIntercept;
+window.hunterIntercept = async (text, voice) => (await expenseFromChat(text, voice)) || (prevIntercept ? prevIntercept(text, voice) : false);
 window.addEventListener("focus", () => { if (ready) runRecurring(); });
 boot();
 })();
