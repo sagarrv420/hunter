@@ -226,7 +226,7 @@ function paint(){
   if (!connected && !native){
     box.innerHTML = `<div class="card"><h3>Ledger</h3><div class="sub">See money in and out, where you spend most, and every transaction, from your Gmail bank emails and (in the Android app) bank SMS.</div>
       <div class="inline"><button class="btn primary" id="lgConnect">Connect Gmail</button></div></div>`;
-    box.querySelector("#lgConnect").onclick = () => { document.getElementById("gearBtn").click(); setTimeout(() => document.getElementById("gmailCard").scrollIntoView({ behavior: "smooth" }), 150); };
+    box.querySelector("#lgConnect").onclick = () => { document.querySelector('nav button[data-v="setView"]').click(); setTimeout(() => document.getElementById("gmailCard").scrollIntoView({ behavior: "smooth" }), 150); };
     return;
   }
   const [a, b] = periodRange();

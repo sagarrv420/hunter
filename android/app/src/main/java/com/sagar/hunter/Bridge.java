@@ -351,6 +351,10 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                 case "battery": reply(id, battery()); break;
                 case "location": need(id, new String[]{"location"}, () -> location(id)); break;
                 case "openApp": bg.execute(() -> openApp(id, a.optString("name"))); break;
+                case "confirmUser": main.post(() -> {
+                    if (!(act instanceof MainActivity)) { fail(id, "unavailable"); return; }
+                    ((MainActivity) act).confirmUser(a.optString("title", "Confirm it's you"), ok -> { if (ok) reply(id, "ok"); else fail(id, "cancelled"); });
+                }); break;
                 case "apps": bg.execute(() -> { try { reply(id, apps()); } catch (Exception e) { fail(id, e.getMessage()); } }); break;
                 case "appIcon": bg.execute(() -> { try { reply(id, appIcon(a.optString("pkg"), Math.min(192, Math.max(48, a.optInt("size", 96))))); } catch (Exception e) { fail(id, e.getMessage()); } }); break;
                 case "launch": bg.execute(() -> {

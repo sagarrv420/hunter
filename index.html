@@ -112,6 +112,8 @@ nav .fabwrap{flex:0 0 76px;display:flex;justify-content:center}
 .full{grid-column:1/-1}
 .plist .p{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .plist .p:first-child{border-top:0}.plist .p .n{flex:1}
+.plist .pe{background:var(--panel2);border:1px solid var(--line);border-radius:10px;width:36px;height:36px;display:grid;place-items:center;color:var(--text);flex:none}
+.pk-row{display:flex;gap:8px;align-items:center}.pk-row input{flex:1}
 .bar{height:8px;border-radius:4px;background:var(--panel2);overflow:hidden;margin-top:4px}
 .bar i{display:block;height:100%;background:var(--sage)}
 ul.road{margin:0;padding-left:18px;color:var(--muted)} ul.road li{margin:4px 0} ul.road b{color:var(--text)}
@@ -199,7 +201,6 @@ input[type=range]{accent-color:var(--brand);padding:0}
   <span class="logo"><svg viewBox="0 0 84 92" aria-hidden="true"><rect x="2" y="2" width="80" height="68" rx="19" fill="var(--logo-bubble)" stroke="var(--logo-edge)" stroke-width="3"/><path d="M14 67 L11 88 L32 70" fill="var(--logo-bubble)" stroke="var(--logo-edge)" stroke-width="3" stroke-linejoin="round"/><rect x="14" y="64" width="20" height="5" fill="var(--logo-bubble)"/><path d="M24 58 V22 M24 41 C34 29 48 53 60 41 M60 58 V26" stroke="var(--logo-h)" stroke-width="7" fill="none" stroke-linecap="round"/><circle cx="24" cy="58" r="4.5" fill="var(--logo-bubble)" stroke="var(--logo-h)" stroke-width="3"/><circle cx="60" cy="17" r="5.5" fill="var(--logo-dot)"/></svg>HUNTER</span>
   <span class="chip" id="modeChip"><span class="dot" id="laptopDot"></span><span id="modeText">Auto</span></span>
   <button class="gear" id="themeBtn" aria-label="Switch light or dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-  <button class="gear" id="gearBtn" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
 </header>
 
 <main>
@@ -249,6 +250,8 @@ input[type=range]{accent-color:var(--brand);padding:0}
 
   <!-- DASHBOARD -->
   <section class="view" id="dashView">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 style="margin:0;font-size:20px">Dashboard</h2>
+      <button class="chipb" id="dSettings" style="display:flex;gap:6px;align-items:center" aria-label="Open Settings"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button></div>
     <div class="grid">
       <div class="card"><h3>Laptop brain</h3><div class="big" id="dLaptop">—</div><div class="sub" id="dLaptopSub">Ollama via Tailscale</div></div>
       <div class="card"><h3>Today</h3><div class="big" id="dToday">0</div><div class="sub" id="dTodaySub">replies</div></div>

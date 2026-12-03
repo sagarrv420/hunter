@@ -54,6 +54,9 @@ public class MainActivity extends Activity {
     static final String MIGRATE_URL = "https://" + OLD_HOST + "/migrate";
     static final int FILE_REQ = 4242;
     static final int LOCK_REQ = 4243;
+    static final int CONFIRM_REQ = 4244;
+    volatile boolean confirming = false;
+    private java.util.function.Consumer<Boolean> confirmCb;
     static final long LOCK_AFTER_MS = 60_000;
 
     WebView web;
@@ -350,6 +353,43 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Ask for fingerprint / screen lock before something sensitive (e.g. editing AI keys). */
+    @SuppressWarnings("deprecation")
+    void confirmUser(String title, java.util.function.Consumer<Boolean> cb) {
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        if (km == null || !km.isDeviceSecure()) { cb.accept(true); return; }   // no screen lock on the phone: nothing to check against
+        if (confirming) { cb.accept(false); return; }
+        confirming = true; confirmCb = cb;
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                BiometricPrompt.Builder pb = new BiometricPrompt.Builder(this).setTitle(title).setSubtitle("Fingerprint or screen lock");
+                if (Build.VERSION.SDK_INT >= 30)
+                    pb.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                else pb.setDeviceCredentialAllowed(true);
+                pb.build().authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                    @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { confirmDone(true); }
+                    @Override public void onAuthenticationError(int code, CharSequence msg) {
+                        if (code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED || code == 13) confirmDone(false);
+                        else confirmWithKeyguard(km, title);
+                    }
+                });
+            } else confirmWithKeyguard(km, title);
+        } catch (Exception e) { confirmWithKeyguard(km, title); }
+    }
+    @SuppressWarnings("deprecation")
+    private void confirmWithKeyguard(KeyguardManager km, String title) {
+        try {
+            Intent i = km.createConfirmDeviceCredentialIntent(title, "Enter your phone's PIN, pattern or password");
+            if (i == null) { confirmDone(true); return; }
+            startActivityForResult(i, CONFIRM_REQ);
+        } catch (Exception e) { confirmDone(false); }
+    }
+    private void confirmDone(boolean ok) {
+        confirming = false;
+        java.util.function.Consumer<Boolean> cb = confirmCb; confirmCb = null;
+        if (cb != null) cb.accept(ok);
+    }
+
     /** Android's own screen-lock check (PIN, pattern, password; fingerprint on many phones). Works on every version. */
     @SuppressWarnings("deprecation")
     void askPin() {
@@ -386,7 +426,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         // hides HUNTER's screen in the recent-apps view
-        if (!prompting) cover.setVisibility(View.VISIBLE);
+        if (!prompting && !confirming) cover.setVisibility(View.VISIBLE);
     }
 
     static volatile boolean visible = false;
@@ -395,6 +435,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         visible = false;
+        if (confirming) return;   // the fingerprint / PIN screen is on top: not really leaving HUNTER
         // a downloaded, verified update installs when you leave HUNTER, never while you're using it
         if (Updater.readyBuild(this) > 0 && Updater.canInstall(this) && getSharedPreferences("hunter_update", MODE_PRIVATE).getBoolean("auto", true))
             new Thread(() -> { try { Updater.install(getApplicationContext()); } catch (Exception ignored) { } }).start();
@@ -413,6 +454,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == CONFIRM_REQ) { confirmDone(resultCode == RESULT_OK); return; }
         if (requestCode == LOCK_REQ) {
             prompting = false;
             if (resultCode == RESULT_OK) unlocked(); else coverMsg.setText("Tap Unlock, or Use PIN / pattern");

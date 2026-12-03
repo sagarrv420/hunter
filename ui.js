@@ -47,7 +47,7 @@ document.addEventListener("click", e => { if (e.target.closest("button, .qa, .ti
 
 /* ---------- header gear + centre mic ---------- */
 const navBtn = v => document.querySelector('nav button[data-v="' + v + '"]');
-document.getElementById("gearBtn").onclick = () => { navBtn("setView").click(); };
+document.getElementById("dSettings").onclick = () => { navBtn("setView").click(); };
 document.getElementById("fab").onclick = () => {
   navBtn("voiceView").click();
   document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));

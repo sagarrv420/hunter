@@ -357,8 +357,10 @@ function refreshDash(){
     const cls = !ready ? "" : recentErr ? "bad" : pr.ok ? "ok" : "warn";
     const sub = !ready ? "not set up" : recentErr ? "last error: "+esc(pr.err) : pr.ok ? "OK · "+(pr.ms/1000).toFixed(1)+"s last reply" : "set up, not used yet";
     return '<div class="p"><span class="dot '+cls+'"></span><div class="n">'+PROV[p].name+
-      '<div class="sub">'+esc(S[p].model||"no model")+' — '+sub+'</div></div><b>'+(d[p]||0)+'</b></div>';
+      '<div class="sub">'+esc(S[p].model||"no model")+' — '+sub+'</div></div><b>'+(d[p]||0)+'</b>'+
+      '<button class="pe" data-pedit="'+p+'" aria-label="Edit '+PROV[p].name+'"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button></div>';
   }).join("");
+  $$("[data-pedit]").forEach(b => b.onclick = () => editProvider(b.dataset.pedit));
   const days = []; for (let i=6;i>=0;i--){ const t = new Date(Date.now()-i*864e5).toISOString().slice(0,10); const v = stats.days[t]||{}; days.push([t, Object.values(v).reduce((a,b)=>a+b,0)]); }
   const max = Math.max(1, ...days.map(x=>x[1]));
   $("#dWeek").innerHTML = days.map(([t,n])=>{
@@ -496,6 +498,55 @@ async function fetchModels(p, resEl){
     $("#"+p+"-models").innerHTML = ids.map(i=>'<option value="'+esc(i)+'">').join("");
     resEl.style.color = "var(--ok)"; resEl.textContent = ids.length+(p==="anythingllm"?" workspaces":" models")+" found — tap the box above to pick one.";
   }catch(e){ resEl.style.color = "var(--bad)"; resEl.textContent = "✗ Couldn't load models: "+(e.message||e); }
+}
+
+/* ============ edit an AI provider from the Dashboard (fingerprint / PIN first) ============ */
+let keysUnlockedAt = 0;
+const PFIELDS = {
+  anythingllm: [["url","Tailscale HTTPS address (port 8443)","https://your-laptop.tailxxxx.ts.net:8443"],["key","API key","AnythingLLM → Settings → Developer API"],["model","Workspace","hunter-lab"]],
+  ollama: [["url","Laptop address","http://your-laptop:11434"],["model","Model","qwen3:4b"]],
+  groq: [["key","API key","from console.groq.com/keys"],["model","Model","openai/gpt-oss-120b"]],
+  gemini: [["key","API key","from aistudio.google.com/apikey"],["model","Model","gemini-3.8-flash"]],
+  openrouter: [["key","API key","from openrouter.ai/keys"],["model","Model","tap Fetch models"]]
+};
+async function editProvider(p){
+  if (!PROV[p] || !PFIELDS[p]) return;
+  const native = typeof NATIVE !== "undefined" && NATIVE;
+  if (native && Date.now() - keysUnlockedAt > 120000){
+    try { await hp("confirmUser", { title: "Edit AI keys" }); keysUnlockedAt = Date.now(); }
+    catch (e) { toast(e.message === "cancelled" ? "Not unlocked. Keys unchanged." : "Couldn't check it's you: " + e.message); return; }
+  }
+  const old = Object.assign({}, S[p]);
+  const tail = k => k && k.length > 4 ? "••••" + k.slice(-4) : "";
+  const d = document.createElement("div"); d.className = "xp-sheet"; d.setAttribute("role","dialog"); d.setAttribute("aria-label","Edit " + PROV[p].name);
+  d.innerHTML = `<div><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(PROV[p].name)}</h3><button class="chipb" data-x aria-label="Close">✕</button></div>
+    ${PFIELDS[p].map(([k, lab, ph]) => `<label for="pk_${k}">${esc(lab)}</label>` + (k === "key"
+      ? `<div class="pk-row"><input id="pk_${k}" data-f="key" type="password" autocomplete="off" spellcheck="false" placeholder="${S[p].key ? "Saved key " + tail(S[p].key) + ". Paste a new one to replace it" : esc(ph)}"><button class="chipb" data-show aria-label="Show key">Show</button></div>`
+      : `<input id="pk_${k}" data-f="${k}" ${k === "model" ? `list="${p}-models"` : ""} autocomplete="off" spellcheck="false" placeholder="${esc(ph)}" value="${esc(S[p][k] || "")}">`)).join("")}
+    <div class="inline" style="margin-top:12px"><button class="btn" data-fetch>${p === "anythingllm" ? "Fetch workspaces" : "Fetch models"}</button><button class="btn" data-test>Test</button></div>
+    <div class="res" data-res style="min-height:20px;margin-top:6px"></div>
+    <div class="inline" style="margin-top:8px"><button class="btn primary" data-save>Save</button><button class="btn" data-x>Cancel</button>${S[p].key || S[p].url ? '<button class="btn danger" data-clear>Remove</button>' : ""}</div></div>`;
+  document.body.appendChild(d);
+  const res = d.querySelector("[data-res]");
+  const apply = () => { d.querySelectorAll("[data-f]").forEach(i => { const k = i.dataset.f, v = k === "key" ? i.value.replace(/\s+/g, "") : i.value.trim(); if (k === "key" && !v) return; S[p][k] = v; }); };
+  const close = keep => { if (!keep){ S[p] = old; saveS(); } d.remove(); refreshDash(); };
+  d.querySelectorAll("[data-x]").forEach(b => b.onclick = () => close(false));
+  d.onclick = ev => { if (ev.target === d) close(false); };
+  const sh = d.querySelector("[data-show]"); if (sh) sh.onclick = () => { const i = d.querySelector('[data-f="key"]'); const on = i.type === "password"; i.type = on ? "text" : "password"; sh.textContent = on ? "Hide" : "Show"; };
+  d.querySelector("[data-fetch]").onclick = () => { apply(); fetchModels(p, res); };
+  d.querySelector("[data-test]").onclick = () => { apply(); testProvider(p, res); };
+  d.querySelector("[data-save]").onclick = () => {
+    apply(); saveS();
+    PFIELDS[p].forEach(([k]) => { const i = document.querySelector(`#setView [data-p="${p}"] [data-k="${k}"]`); if (i) i.value = S[p][k] || ""; });
+    if (p === "ollama") pingLaptop();
+    close(true); toast(PROV[p].name + " saved");
+  };
+  const cl = d.querySelector("[data-clear]"); if (cl) cl.onclick = () => {
+    if (!confirm("Remove the saved " + PROV[p].name + " details from this phone?")) return;
+    PFIELDS[p].forEach(([k]) => { if (k !== "model") S[p][k] = ""; }); saveS();
+    PFIELDS[p].forEach(([k]) => { const i = document.querySelector(`#setView [data-p="${p}"] [data-k="${k}"]`); if (i) i.value = S[p][k] || ""; });
+    close(true); toast(PROV[p].name + " removed");
+  };
 }
 
 /* ============ navigation & boot ============ */
