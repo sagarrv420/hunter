@@ -218,6 +218,8 @@ function renderHome(){
     <form class="h2-ask" id="homeAsk"><label for="homeAskIn" class="vh">Log an expense or ask HUNTER</label>
       <input id="homeAskIn" autocomplete="off" placeholder="“lunch 220” or ask anything…" enterkeyhint="send">
       <button type="button" class="h2-mic" id="homeMic" aria-label="Speak">${svg('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>')}</button></form>
+    <div class="section-title" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center">Quick actions <button class="chipb" id="editTiles">Edit</button></div>
+    <div class="qgrid">${tiles.map(k => `<button class="qa" data-tile="${k}"><span class="ic">${svg(ICON[TILES[k][0]])}</span>${TILES[k][1]}</button>`).join("")}</div>
     ${nudges.map(([i, t, b], k) => `<div class="h2-nudge"><span aria-hidden="true">${i}</span><span style="flex:1">${esc(t)}</span><button class="chipb" data-nudge="${k}">${esc(b)}</button></div>`).join("")}
     <div class="section-title">Your ${part}</div>
     <div class="card h2-day">
@@ -237,8 +239,6 @@ function renderHome(){
       </div>
       ${x && x.bills.length ? `<div class="h2-tasks">${x.bills.map(b => `<div class="h2-bill"><span aria-hidden="true">🔁</span><span style="flex:1">${esc(b.description)} · due ${b.today ? "today" : "tomorrow"}</span><b>${x.inr(b.amount)}</b></div>`).join("")}</div>` : ""}
     </div>
-    <div class="section-title" style="display:flex;justify-content:space-between;align-items:center">Quick actions <button class="chipb" id="editTiles">Edit</button></div>
-    <div class="qgrid">${tiles.map(k => `<button class="qa" data-tile="${k}"><span class="ic">${svg(ICON[TILES[k][0]])}</span>${TILES[k][1]}</button>`).join("")}</div>
     ${x && x.recent.length ? `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center">Recent spends <button class="chipb" id="allSpends">All</button></div>
       <div class="card">${x.recent.map(r => `<button class="h2-rec" data-rec="${esc(r.id)}"><span aria-hidden="true">${r.icon}</span><span style="flex:1">${esc(r.description)}<br><small>${x.fmtDay(r.at)} ${x.fmtTime(r.at)}</small></span><b>${x.inr(r.amount)}</b></button>`).join("")}</div>` : ""}`;
   const $h = s => H.querySelector(s);
