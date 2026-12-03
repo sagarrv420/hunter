@@ -10,12 +10,19 @@ android {
     namespace 'com.sagar.hunter'
     compileSdk 34
 
+    // HUNTER_CHANNEL=test builds "HUNTER Test": a separate app that installs next to the main one.
+    def isTest = System.getenv("HUNTER_CHANNEL") == "test"
     defaultConfig {
         applicationId "com.sagar.hunter"
         minSdk 26
         targetSdk 34
         versionCode runNo
         versionName "1.0." + runNo
+        if (isTest) {
+            applicationIdSuffix ".test"
+            versionNameSuffix "-test"
+        }
+        manifestPlaceholders = [appLabel: isTest ? "HUNTER Test" : "HUNTER"]
     }
 
     signingConfigs {

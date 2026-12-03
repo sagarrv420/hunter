@@ -2,7 +2,7 @@ name: Build HUNTER Android app
 
 on:
   push:
-    branches: [main]
+    branches: [main, test]
     paths: ["android/**", ".github/workflows/android.yml", "index.html", "*.js", "manifest.json", "icon-*.png", "vendor/**"]
   workflow_dispatch:
 
@@ -49,13 +49,22 @@ jobs:
       - name: Build APK
         env:
           KS_PASS: ${{ secrets.KS_PASS }}
+          HUNTER_CHANNEL: ${{ github.ref_name == 'test' && 'test' || 'main' }}
         run: gradle -p android assembleRelease --no-daemon --stacktrace
 
       - name: Publish download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk hunter.apk
-          gh release delete android-latest -y --cleanup-tag || true
-          gh release create android-latest hunter.apk --title "HUNTER Android (build ${{ github.run_number }})" \
-            --notes "Install hunter.apk on your phone. Built from ${{ github.sha }}." --latest
+          if [ "${{ github.ref_name }}" = "test" ]; then
+            # test channel: separate "HUNTER Test" app, never touches the main download
+            cp android/app/build/outputs/apk/release/app-release.apk hunter-test.apk
+            gh release delete android-test -y --cleanup-tag || true
+            gh release create android-test hunter-test.apk --title "HUNTER Test (build ${{ github.run_number }})" \
+              --notes "TEST version: installs next to your main HUNTER app. Built from ${{ github.sha }}." --prerelease --latest=false --target "${{ github.sha }}"
+          else
+            cp android/app/build/outputs/apk/release/app-release.apk hunter.apk
+            gh release delete android-latest -y --cleanup-tag || true
+            gh release create android-latest hunter.apk --title "HUNTER Android (build ${{ github.run_number }})" \
+              --notes "Install hunter.apk on your phone. Built from ${{ github.sha }}." --latest --target "${{ github.sha }}"
+          fi
