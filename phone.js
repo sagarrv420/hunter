@@ -245,7 +245,8 @@ if (NATIVE) hp("status").then(st => { const last = LS.get("hunter.lastBuild", 0)
 (function verUi(){
   const info = document.getElementById("verInfo"), btn = document.getElementById("verCheck"); if (!info || !btn) return;
   if (!NATIVE){ info.textContent = "You're using the web version: it always runs the latest pages. Android app updates are at github.com/sagarrv420/hunter/releases."; btn.hidden = true; return; }
-  hp("status").then(st => { info.textContent = (String(st.pkg).endsWith(".test") ? "HUNTER Test" : "HUNTER") + " · build " + st.versionCode + " (" + st.versionName + ")"; }).catch(() => {});
+  hp("status").then(st => { const t = (String(st.pkg).endsWith(".test") ? "HUNTER Test" : "HUNTER") + " · build " + st.versionCode;
+    info.textContent = t + " (" + st.versionName + ")"; const f = document.getElementById("verFoot"); if (f) f.textContent = t; }).catch(() => {});
   btn.onclick = async () => { btn.disabled = true; try { await checkUpdate(true); } catch (e) { toast("Couldn't check: " + e.message); } btn.disabled = false; };
   btn.insertAdjacentHTML("afterend", `<label style="display:flex;gap:10px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="updAuto" style="width:20px;height:20px" ${S.autoUpdate === false ? "" : "checked"}> Install updates automatically when I leave HUNTER</label>`);
   const au = document.getElementById("updAuto"); au.onchange = () => { S.autoUpdate = au.checked; saveS(); hp("updateAuto", { on: au.checked }).catch(() => {}); };
