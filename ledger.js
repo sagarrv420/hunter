@@ -342,6 +342,7 @@ paintSettings();
 
 /* ======================= wire up ======================= */
 LEDGER = mergeAll(S.gmail.map(g => LS.get(mailCacheKey(g.a), { tx: [] }).tx));
+window.HunterLedger = { list: () => LEDGER };   // read-only, used by Expenses for suggestions
 paint();
 
 /* Tools → Spends: the full ledger lives here, not on the Dashboard */

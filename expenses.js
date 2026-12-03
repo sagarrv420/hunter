@@ -1,0 +1,803 @@
+/* HUNTER Expenses: the personal expense ledger from the "Personal Expense Tracker SRS v1.1".
+   - Offline first: everything lives in this phone's own database (IndexedDB) and works without internet.
+   - Money is stored in paise (whole numbers), never floating point.
+   - Records have stable ids, versions, timestamps and deletion markers so Google Drive sync can merge safely.
+   - Gmail / bank SMS spends (Tools > Spends) only appear as suggestions; nothing is added without your tap. */
+"use strict";
+(function(){
+
+/* ======================= basics ======================= */
+const DAY = 86400000;
+const CATS0 = [
+  { category_id: "food", category_name: "Food", icon: "🍽️" },
+  { category_id: "travel", category_name: "Travel", icon: "🚕" },
+  { category_id: "fuel", category_name: "Fuel", icon: "⛽" },
+  { category_id: "shopping", category_name: "Shopping", icon: "🛍️" },
+  { category_id: "groceries", category_name: "Groceries", icon: "🥬" },
+  { category_id: "electronics", category_name: "Electronics", icon: "🔌" },
+  { category_id: "other", category_name: "Other / Miscellaneous", icon: "📦" }
+];
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const rupees = p => (p / 100);
+const inr = p => { const v = Math.round(p) / 100; return "₹" + v.toLocaleString("en-IN", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
+const inrShort = p => { const v = p / 100; return v >= 100000 ? "₹" + (v / 100000).toFixed(v >= 1e6 ? 0 : 1) + "L" : v >= 1000 ? "₹" + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k" : "₹" + Math.round(v); };
+const toPaise = s => { const m = String(s).replace(/[,\s₹]/g, "").match(/^(\d{1,9})(?:\.(\d{1,2}))?$/); return m ? +m[1] * 100 + +(m[2] || "0").padEnd(2, "0") : NaN; };
+const pad = n => String(n).padStart(2, "0");
+const ymd = t => { const d = new Date(t); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
+const ym = t => { const d = new Date(t); return d.getFullYear() + "-" + pad(d.getMonth() + 1); };
+const startOfDay = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const startOfMonth = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); };
+const addMonths = (t, n) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth() + n, 1).getTime(); };
+const daysIn = (y, m0) => new Date(y, m0 + 1, 0).getDate();
+const weekStartDay = () => (SETTINGS.week_start_day ?? 1);              // 1 = Monday (configurable)
+const startOfWeek = t => { const s = startOfDay(t), d = new Date(s).getDay(); return s - ((d - weekStartDay() + 7) % 7) * DAY; };
+const fmtDate = t => new Date(t).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+const fmtDay = t => new Date(t).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+const fmtTime = t => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const monthName = t => new Date(t).toLocaleDateString([], { month: "long", year: "numeric" });
+const localInput = t => { const d = new Date(t); return ymd(t) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+const e$ = s => esc(String(s == null ? "" : s));
+
+/* ======================= database (IndexedDB) ======================= */
+const STORES = ["expenses", "receipts", "rules", "budgets", "meta"];
+let db = null;
+function openDb(){
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("hunter-expenses", 1);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      const ex = d.createObjectStore("expenses", { keyPath: "expense_id" });
+      ex.createIndex("by_date", "transaction_datetime"); ex.createIndex("by_category", "category_id");
+      d.createObjectStore("receipts", { keyPath: "receipt_id" }).createIndex("by_expense", "expense_id");
+      d.createObjectStore("rules", { keyPath: "recurring_id" });
+      d.createObjectStore("budgets", { keyPath: "budget_id" });
+      d.createObjectStore("meta", { keyPath: "k" });
+    };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+function tx(store, mode, fn){
+  return new Promise((res, rej) => {
+    const t = db.transaction(store, mode), s = t.objectStore(store); let out;
+    Promise.resolve(fn(s)).then(v => { out = v; });
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+}
+const getAll = store => tx(store, "readonly", s => new Promise(r => { const q = s.getAll(); q.onsuccess = () => r(q.result); }));
+const put = (store, v) => tx(store, "readwrite", s => { s.put(v); });
+const del = (store, k) => tx(store, "readwrite", s => { s.delete(k); });
+const getOne = (store, k) => tx(store, "readonly", s => new Promise(r => { const q = s.get(k); q.onsuccess = () => r(q.result); }));
+
+/* in-memory copies (personal scale: thousands of rows) */
+let EXP = [], RULES = [], BUDGETS = [], CATS = [], SETTINGS = {}, META = {};
+let ready = false, readyWaiters = [];
+const whenReady = () => ready ? Promise.resolve() : new Promise(r => readyWaiters.push(r));
+async function setMeta(k, v){ META[k] = v; await put("meta", { k, v }); }
+
+async function boot(){
+  try { db = await openDb(); }
+  catch (e) { console.warn("expenses db", e); return; }
+  const meta = await getAll("meta"); meta.forEach(m => META[m.k] = m.v);
+  EXP = await getAll("expenses"); RULES = await getAll("rules"); BUDGETS = await getAll("budgets");
+  if (!META.categories){
+    await setMeta("categories", CATS0.map((c, i) => Object.assign({ is_active: true, sort_order: i }, c)));
+  }
+  CATS = META.categories;
+  SETTINGS = Object.assign({ week_start_day: 1, reminder_enabled: false, reminder_time: "21:00", backup_preference: "drive" }, META.settings || {});
+  ready = true; readyWaiters.splice(0).forEach(r => r());
+  await runRecurring();
+  if (currentPanel === "home" && document.querySelector("#toolsView .tgrid")) renderTools();
+}
+
+/* ======================= records ======================= */
+const live = () => EXP.filter(e => !e.is_deleted);
+const catOf = id => CATS.find(c => c.category_id === id) || { category_id: id, category_name: id || "Other", icon: "📦" };
+const activeCats = () => CATS.filter(c => c.is_active).sort((a, b) => a.sort_order - b.sort_order);
+
+async function saveExpense(fields, existing){
+  const now = Date.now();
+  const amount = Math.round(fields.amount);
+  if (!(amount > 0)) throw new Error("Enter an amount greater than zero.");
+  if (!fields.category_id) throw new Error("Choose a category.");
+  const e = existing ? Object.assign({}, existing) : {
+    expense_id: uid(), created_at: now, version: 0, is_deleted: false, recurring_rule_id: null, source: "manual", receipt_ids: []
+  };
+  Object.assign(e, {
+    amount, category_id: fields.category_id,
+    description: String(fields.description || "").trim().slice(0, 140),
+    notes: String(fields.notes || "").trim().slice(0, 2000),
+    tags: (fields.tags || []).map(t => String(t).trim().toLowerCase()).filter(Boolean).slice(0, 12),
+    transaction_datetime: fields.transaction_datetime || now,
+    updated_at: now, version: (e.version || 0) + 1, sync_status: "pending"
+  });
+  for (const k of ["source", "source_ref", "recurring_rule_id", "occurrence_key", "receipt_ids"]) if (k in fields) e[k] = fields[k];
+  await put("expenses", e);
+  const i = EXP.findIndex(x => x.expense_id === e.expense_id); if (i >= 0) EXP[i] = e; else EXP.push(e);
+  changed(); checkBudgets(e);
+  return e;
+}
+async function deleteExpense(e){
+  const d = Object.assign({}, e, { is_deleted: true, updated_at: Date.now(), version: (e.version || 0) + 1, sync_status: "pending" });
+  await put("expenses", d);
+  const i = EXP.findIndex(x => x.expense_id === e.expense_id); if (i >= 0) EXP[i] = d;
+  for (const rid of e.receipt_ids || []) { const r = await getOne("receipts", rid); if (r) await put("receipts", Object.assign(r, { is_deleted: true, blob: null, updated_at: Date.now(), sync_status: "pending" })); }
+  changed();
+}
+let changeT = null;
+function changed(){ clearTimeout(changeT); changeT = setTimeout(() => { if (window.HunterSync) HunterSync.soon(); }, 1500); }
+
+/* ======================= totals ======================= */
+const sum = list => list.reduce((a, e) => a + e.amount, 0);
+const inRange = (a, b) => live().filter(e => e.transaction_datetime >= a && e.transaction_datetime < b);
+function byCat(list){
+  const m = {}; list.forEach(e => m[e.category_id] = (m[e.category_id] || 0) + e.amount);
+  return Object.entries(m).sort((a, b) => b[1] - a[1]);
+}
+function totalsNow(){
+  const now = Date.now(), d0 = startOfDay(now), w0 = startOfWeek(now), m0 = startOfMonth(now);
+  return { today: sum(inRange(d0, d0 + DAY)), week: sum(inRange(w0, w0 + 7 * DAY)), month: sum(inRange(m0, addMonths(m0, 1))) };
+}
+
+/* ======================= budgets & alerts (SRS 7) ======================= */
+function budgetFor(cat){ return BUDGETS.find(b => !b.is_deleted && (b.category_id || null) === (cat || null) && (b.period_month === "*" || b.period_month === ym(Date.now()))); }
+function budgetStatus(monthStart){
+  const list = inRange(monthStart, addMonths(monthStart, 1)), out = [];
+  for (const b of BUDGETS.filter(b => !b.is_deleted)){
+    if (b.period_month !== "*" && b.period_month !== ym(monthStart)) continue;
+    const spent = sum(b.category_id ? list.filter(e => e.category_id === b.category_id) : list);
+    out.push({ b, spent, left: b.amount_limit - spent, pct: b.amount_limit ? spent / b.amount_limit : 0 });
+  }
+  return out.sort((a, b) => (a.b.category_id ? 1 : 0) - (b.b.category_id ? 1 : 0));
+}
+async function checkBudgets(e){
+  if (!e || e.is_deleted || ym(e.transaction_datetime) !== ym(Date.now())) return;
+  const sent = Object.assign({}, META.alertsSent || {}), month = ym(Date.now());
+  for (const s of budgetStatus(startOfMonth(Date.now()))){
+    if (s.b.category_id && s.b.category_id !== e.category_id) continue;
+    const name = s.b.category_id ? catOf(s.b.category_id).category_name + " budget" : "Monthly budget";
+    for (const [lvl, hit, msg] of [[100, s.pct >= 1, `${name} exceeded: ${inr(s.spent)} of ${inr(s.b.amount_limit)}.`],
+                                    [80, s.pct >= 0.8 && s.pct < 1, `${name} 80% used: ${inr(s.spent)} of ${inr(s.b.amount_limit)}, ${inr(s.left)} left.`]]){
+      const key = month + "|" + (s.b.category_id || "all") + "|" + lvl;
+      if (hit && !sent[key]){
+        sent[key] = Date.now();
+        if (lvl === 100) sent[month + "|" + (s.b.category_id || "all") + "|80"] = sent[month + "|" + (s.b.category_id || "all") + "|80"] || Date.now();
+        notify("Budget alert", msg);
+      }
+    }
+  }
+  await setMeta("alertsSent", sent);
+}
+function notify(title, text){
+  if (typeof NATIVE !== "undefined" && NATIVE) hp("notify", { title, text }).catch(() => toast(text)); else toast(text);
+}
+
+/* ======================= recurring (SRS 6) ======================= */
+function detectRecurring(){
+  const since = addMonths(startOfMonth(Date.now()), -3), groups = {};
+  live().filter(e => e.transaction_datetime >= since && !e.recurring_rule_id && e.description).forEach(e => {
+    const k = norm(e.description) + "|" + e.category_id; (groups[k] = groups[k] || []).push(e);
+  });
+  const dismissed = META.recurringDismissed || {}, out = [];
+  for (const [k, list] of Object.entries(groups)){
+    if (dismissed[k] || RULES.some(r => !r.is_deleted && r.status !== "cancelled" && norm(r.description) + "|" + r.category_id === k)) continue;
+    const months = {}; list.forEach(e => { const m = ym(e.transaction_datetime); (months[m] = months[m] || []).push(e); });
+    const ms = Object.keys(months).sort(); if (ms.length < 2) continue;
+    const firsts = ms.map(m => months[m].sort((a, b) => a.transaction_datetime - b.transaction_datetime)[0]);
+    const amts = firsts.map(e => e.amount).sort((a, b) => a - b), med = amts[Math.floor(amts.length / 2)];
+    if (!firsts.every(e => Math.abs(e.amount - med) <= med * 0.1)) continue;
+    const days = firsts.map(e => new Date(e.transaction_datetime).getDate()).sort((a, b) => a - b), dmed = days[Math.floor(days.length / 2)];
+    if (!days.every(d => Math.abs(d - dmed) <= 4)) continue;
+    const conf = ms.length >= 3 ? "High" : "Medium";
+    out.push({ key: k, description: firsts[firsts.length - 1].description, category_id: firsts[0].category_id, amount: med, due_day: dmed,
+      dates: firsts.map(e => e.transaction_datetime), confidence: conf,
+      reason: `${ms.length} months in a row, around day ${dmed}, amount within 10% of ${inr(med)}` });
+  }
+  return out;
+}
+async function saveRule(r){
+  r.updated_at = Date.now(); r.version = (r.version || 0) + 1; r.sync_status = "pending";
+  await put("rules", r);
+  const i = RULES.findIndex(x => x.recurring_id === r.recurring_id); if (i >= 0) RULES[i] = r; else RULES.push(r);
+  changed();
+}
+const periodOf = t => ym(t);
+const nextPeriod = p => { const [y, m] = p.split("-").map(Number); return m === 12 ? (y + 1) + "-01" : y + "-" + pad(m + 1); };
+const prevPeriod = p => { const [y, m] = p.split("-").map(Number); return m === 1 ? (y - 1) + "-12" : y + "-" + pad(m - 1); };
+const dueAt = (p, day) => { const [y, m] = p.split("-").map(Number); return new Date(y, m - 1, Math.min(day, daysIn(y, m - 1)), 9, 0).getTime(); };
+function nextDue(r){ let p = r.last_generated_period ? nextPeriod(r.last_generated_period) : periodOf(r.start_date); return dueAt(p, r.due_day); }
+
+/** Creates each approved monthly expense once. The occurrence key (rule + month) makes repeats and retries harmless. */
+let recurringBusy = false;
+async function runRecurring(){
+  if (recurringBusy || !ready) return; recurringBusy = true;
+  try {
+    const now = Date.now();
+    for (const r of RULES.filter(r => !r.is_deleted && r.status === "active")){
+      let p = r.last_generated_period ? nextPeriod(r.last_generated_period) : periodOf(r.start_date), changedRule = false;
+      for (let guard = 0; guard < 36; guard++){
+        const at = dueAt(p, r.due_day);
+        if (at > now || (r.end_date && at > r.end_date)) break;
+        if (at >= startOfDay(r.start_date)) await generateOccurrence(r, p);
+        r.last_generated_period = p; changedRule = true; p = nextPeriod(p);
+      }
+      if (changedRule){ r.next_due_date = nextDue(r); await saveRule(r); }
+    }
+  } finally { recurringBusy = false; }
+}
+async function generateOccurrence(r, p){
+  const key = r.recurring_id + ":" + p;
+  if (EXP.some(e => e.occurrence_key === key)) return false;          // includes deleted ones: a removed occurrence stays removed
+  await saveExpense({ amount: r.amount, category_id: r.category_id, description: r.description, notes: "Added automatically by a recurring rule",
+    tags: ["recurring"], transaction_datetime: dueAt(p, r.due_day), source: "recurring", recurring_rule_id: r.recurring_id, occurrence_key: key }, null);
+  return true;
+}
+
+/* ======================= Gmail / SMS suggestions ======================= */
+const LEDGER_CAT = { Food: "food", Groceries: "groceries", Shopping: "shopping", Travel: "travel", Fuel: "fuel" };
+function suggestions(){
+  const L = (window.HunterLedger && HunterLedger.list()) || [], dismissed = META.suggestDismissed || {};
+  const used = new Set(EXP.map(e => e.source_ref).filter(Boolean)), since = Date.now() - 45 * DAY;
+  return L.filter(t => t.type === "debit" && t.date >= since && !dismissed[t.id] && !used.has(t.id) && t.amount > 0)
+    .slice(0, 40).map(t => ({ t, category_id: /croma|reliance digital|apple|samsung|vijay sales/i.test(t.platform + " " + t.merchant) ? "electronics" : (LEDGER_CAT[t.cat] || "other") }));
+}
+
+/* ======================= receipts (SRS 12) ======================= */
+const RECEIPT_MAX_IN = 15 * 1024 * 1024;
+async function compressImage(file){
+  if (file.size > RECEIPT_MAX_IN) throw new Error("That photo is over 15 MB.");
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type || "image/jpeg")) throw new Error("Receipts must be photos (JPG, PNG or WebP).");
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return await new Promise(r => c.toBlob(r, "image/jpeg", 0.72));
+}
+async function addReceipt(expenseId, blob){
+  const r = { receipt_id: uid(), expense_id: expenseId, blob, mime_type: "image/jpeg", file_size: blob.size, created_at: Date.now(), updated_at: Date.now(),
+    version: 1, is_deleted: false, sync_status: "pending", remote_object_key: null };
+  await put("receipts", r); changed(); return r;
+}
+
+/* ======================= UI ======================= */
+document.head.insertAdjacentHTML("beforeend", `<style>
+#xp{--x1:#f47230;--x2:#257de0}
+:root[data-theme="dark"] #xp{--x1:#e76624;--x2:#338ced}
+.xp-tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0 12px;margin:0 -2px}
+.xp-tabs button{flex:0 0 auto}
+.xp-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.xp-tile{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:11px 12px}
+.xp-tile .k{font-size:12.5px;color:var(--muted)}.xp-tile .v{font:700 19px var(--head);margin-top:3px;font-variant-numeric:tabular-nums}
+.xp-add{width:100%;margin:12px 0 4px;min-height:48px;font-size:16px}
+.xp-h{font:700 15px var(--head);margin:16px 0 6px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.xp-h small{font:400 12.5px var(--body,inherit);color:var(--muted)}
+.xp-row{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);width:100%;background:none;border-left:0;border-right:0;border-top:0;color:var(--text);font:inherit;text-align:left}
+.xp-row .ic{font-size:20px;width:30px;text-align:center;grid-row:span 2}
+.xp-row b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xp-row .v{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+.xp-row .s{font-size:12px;color:var(--muted);grid-column:2/-1;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.xp-badge{font-size:11px;padding:1px 7px;border-radius:99px;background:var(--soft);color:var(--text)}
+.xp-bar{display:grid;grid-template-columns:120px 1fr 78px;gap:8px;align-items:center;padding:5px 0;font-size:13.5px}
+.xp-bar .t{height:12px;background:var(--panel2);border-radius:0 6px 6px 0;overflow:hidden}.xp-bar .t i{display:block;height:100%;background:var(--x1);border-radius:0 6px 6px 0}
+.xp-bar .a{text-align:right;font-variant-numeric:tabular-nums}
+.xp-cols{display:flex;align-items:flex-end;gap:3px;height:120px;border-bottom:1px solid var(--line)}
+.xp-cols button{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;background:none;border:0;padding:0}
+.xp-cols i{display:block;width:100%;background:var(--x1);border-radius:3px 3px 0 0;min-height:1px}
+.xp-cols i.prev{background:var(--x2)}
+.xp-cols2{display:flex;align-items:flex-end;gap:1px;flex:1;height:100%}
+.xp-xl{display:flex;gap:3px;font-size:11px;color:var(--muted);padding-top:4px}.xp-xl span{flex:1;text-align:center}
+.xp-cap{font-size:13px;color:var(--muted);min-height:18px;margin-top:6px}
+.xp-legend{display:flex;gap:14px;font-size:12.5px;color:var(--muted);margin:4px 0}.xp-legend span{display:flex;gap:6px;align-items:center}
+.xp-sw{width:10px;height:10px;border-radius:3px;display:inline-block}
+.xp-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.xp-cal .hd{font-size:11.5px;color:var(--muted);text-align:center;padding:4px 0}
+.xp-cal button{aspect-ratio:1/1.05;border:1px solid var(--line);background:var(--panel);border-radius:10px;color:var(--text);font:inherit;padding:4px 2px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;min-width:0}
+.xp-cal button .d{font-size:13px}.xp-cal button .t{font-size:10.5px;font-weight:700;color:var(--x1);white-space:nowrap}
+.xp-cal button.has{border-color:var(--x1)}.xp-cal button.today{outline:2px solid var(--brand);outline-offset:-2px}.xp-cal button.sel{background:var(--soft)}
+.xp-cal button.blank{visibility:hidden}
+.xp-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.xp-nav b{font:700 15px var(--head)}.xp-nav button{min-width:44px;min-height:40px}
+.xp-meter{height:10px;background:var(--panel2);border-radius:6px;overflow:hidden;margin:6px 0 2px}.xp-meter i{display:block;height:100%;background:var(--ok)}
+.xp-meter i.w{background:var(--warn)}.xp-meter i.b{background:var(--bad)}
+.xp-sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex;align-items:flex-end}
+.xp-sheet>div{background:var(--bg);width:100%;max-height:92vh;overflow-y:auto;border-radius:22px 22px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom))}
+.xp-sheet label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+.xp-sheet input,.xp-sheet textarea,.xp-sheet select{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit}
+.xp-amt{font:700 30px var(--head)!important;text-align:center}
+.xp-chips{display:flex;flex-wrap:wrap;gap:6px}.xp-chips .chipb{min-height:40px}
+.xp-err{color:var(--bad);font-size:13.5px;min-height:18px;margin-top:8px}
+.xp-thumb{width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.xp-filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.xp-filters input,.xp-filters select{padding:9px 11px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit;min-height:40px}
+.xp-filters input[type=search]{flex:1 1 100%}
+.xp-filters select{flex:1 1 40%}.xp-dl{flex:1 1 40%;display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}.xp-dl input{width:100%;box-sizing:border-box}
+.xp-chk{display:flex;gap:10px;align-items:center;font-size:14.5px;color:var(--text);min-height:44px}.xp-chk input{width:22px!important;height:22px;min-height:0!important;padding:0!important;flex:0 0 22px}
+.xp-sync{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.xp-empty{padding:18px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);text-align:center;font-size:14px}
+.xp-tbl{width:100%;border-collapse:collapse;font-size:13.5px}.xp-tbl td,.xp-tbl th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}.xp-tbl td.n,.xp-tbl th.n{text-align:right;font-variant-numeric:tabular-nums}
+</style>`);
+
+let view = { tab: "home", more: false, q: "", cat: "", from: "", to: "", tag: "", show: 60, calMonth: null, calDay: null, wk: 0, mo: 0 };
+const TABS = [["home", "Overview"], ["ledger", "Ledger"], ["calendar", "Calendar"], ["reports", "Reports"], ["budgets", "Budgets"], ["recurring", "Recurring"], ["more", "Export & sync"]];
+
+function shell(inner){
+  return backBtn + `<div class="panel" id="xp"><h2>💰 Expenses</h2>
+    <div class="xp-tabs">${TABS.map(([k, l]) => `<button class="chipb ${view.tab === k ? "on" : ""}" data-xtab="${k}">${l}</button>`).join("")}</div>
+    ${inner}</div>`;
+}
+function rowHtml(e){
+  const c = catOf(e.category_id);
+  const badges = [e.source === "recurring" ? '<span class="xp-badge">Auto · recurring</span>' : "", e.source === "gmail" || e.source === "sms" ? `<span class="xp-badge">From ${e.source === "sms" ? "SMS" : "Gmail"}</span>` : "",
+    (e.receipt_ids || []).length ? '<span class="xp-badge">🧾 receipt</span>' : "", e.sync_status === "error" ? '<span class="xp-badge" style="color:var(--bad)">sync error</span>' : ""].join("");
+  return `<button class="xp-row" data-xopen="${e$(e.expense_id)}"><span class="ic" aria-hidden="true">${c.icon}</span>
+    <b>${e$(e.description || c.category_name)}</b><span class="v">${inr(e.amount)}</span>
+    <span class="s">${e$(c.category_name)} · ${fmtDay(e.transaction_datetime)} ${fmtTime(e.transaction_datetime)}${(e.tags || []).map(t => ` · #${e$(t)}`).join("")} ${badges}</span></button>`;
+}
+function catBars(list, total){
+  const rows = byCat(list); if (!rows.length) return '<div class="xp-empty">No spending in this period.</div>';
+  const max = rows[0][1];
+  return rows.map(([k, v]) => `<div class="xp-bar"><span>${catOf(k).icon} ${e$(catOf(k).category_name)}</span><span class="t"><i style="width:${Math.max(2, v / max * 100)}%"></i></span><span class="a">${inr(v)}${total ? ` <small style="color:var(--muted)">${Math.round(v / total * 100)}%</small>` : ""}</span></div>`).join("");
+}
+function colChart(values, labels, prev){
+  const max = Math.max(1, ...values, ...(prev || []));
+  return `<div class="xp-cols">${values.map((v, i) => `<button data-xcap="${e$(labels[i].full)}: ${inr(v)}${prev ? " · before " + inr(prev[i]) : ""}" aria-label="${e$(labels[i].full)} ${inr(v)}">
+      ${prev ? `<span class="xp-cols2"><i class="prev" style="height:${prev[i] / max * 100}%"></i><i style="height:${v / max * 100}%"></i></span>` : `<i style="height:${v / max * 100}%"></i>`}</button>`).join("")}</div>
+    <div class="xp-xl">${labels.map(l => `<span>${e$(l.short)}</span>`).join("")}</div><div class="xp-cap" id="xpCap">Tap a bar for its total.</div>`;
+}
+function pctChange(now, before){
+  if (!before) return now ? "new this period" : "no change";
+  const p = Math.round((now - before) / before * 100);
+  return p === 0 ? "same as before" : `${p > 0 ? "▲" : "▼"} ${Math.abs(p)}% vs before (${inr(before)})`;
+}
+
+/* ---------- Overview ---------- */
+function homeView(){
+  const t = totalsNow(), m0 = startOfMonth(Date.now()), month = inRange(m0, addMonths(m0, 1));
+  const recent = live().sort((a, b) => b.transaction_datetime - a.transaction_datetime).slice(0, 5);
+  const sug = suggestions(), det = detectRecurring(), bud = budgetStatus(m0).find(s => !s.b.category_id);
+  let html = `<div class="xp-tiles">
+      <div class="xp-tile"><div class="k">Today</div><div class="v">${inr(t.today)}</div></div>
+      <div class="xp-tile"><div class="k">This week</div><div class="v">${inr(t.week)}</div></div>
+      <div class="xp-tile"><div class="k">This month</div><div class="v">${inr(t.month)}</div></div></div>
+    ${bud ? `<div class="sub" style="margin-top:8px">Monthly budget: ${inr(bud.spent)} of ${inr(bud.b.amount_limit)} · <b style="color:${bud.pct >= 1 ? "var(--bad)" : bud.pct >= .8 ? "var(--warn)" : "var(--ok)"}">${bud.left >= 0 ? inr(bud.left) + " left" : inr(-bud.left) + " over"}</b></div>` : ""}
+    <button class="btn primary xp-add" data-xadd>＋ Add expense</button>
+    ${syncLine()}`;
+  if (sug.length) html += `<div class="xp-h">From Gmail & SMS <small>${sug.length} to review</small></div>
+    ${sug.slice(0, 3).map(s => `<div class="xp-row" style="cursor:default"><span class="ic" aria-hidden="true">${catOf(s.category_id).icon}</span><b>${e$(s.t.merchant)}</b><span class="v">₹${Math.round(s.t.amount).toLocaleString("en-IN")}</span>
+      <span class="s">${fmtDay(s.t.date)} · ${e$(s.t.src)} · ${e$(catOf(s.category_id).category_name)}?
+      <button class="chipb" data-xsadd="${e$(s.t.id)}">Add</button><button class="chipb" data-xsno="${e$(s.t.id)}">Not an expense</button></span></div>`).join("")}
+    ${sug.length > 3 ? `<button class="chipb" data-xtab="suggest" style="margin-top:8px">Review all ${sug.length}</button>` : ""}`;
+  if (det.length) html += `<div class="xp-h">Possible monthly payments <small>needs your OK</small></div><button class="chipb" data-xtab="recurring">Review ${det.length} suggestion${det.length > 1 ? "s" : ""}</button>`;
+  html += `<div class="xp-h">Recent <button class="chipb" data-xtab="ledger">Ledger</button></div>
+    ${recent.length ? recent.map(rowHtml).join("") : '<div class="xp-empty">No expenses yet. Tap <b>Add expense</b> to record your first one.</div>'}
+    <div class="xp-h">This month by category <small>${inr(t.month)}</small></div>${catBars(month, t.month)}`;
+  html += view.more ? detailHtml() : `<button class="chipb" data-xmore style="margin-top:12px">Show detailed analytics</button>`;
+  return html;
+}
+function detailHtml(){
+  const m0 = startOfMonth(Date.now()), y = new Date(m0).getFullYear(), mo = new Date(m0).getMonth(), n = daysIn(y, mo);
+  const vals = [], labels = [];
+  for (let d = 1; d <= n; d++){ const a = new Date(y, mo, d).getTime(); vals.push(sum(inRange(a, a + DAY))); labels.push({ short: d % 5 === 1 ? String(d) : "", full: fmtDate(a) }); }
+  const p0 = addMonths(m0, -1), cur = byCat(inRange(m0, addMonths(m0, 1))), prev = Object.fromEntries(byCat(inRange(p0, m0)));
+  return `<div class="xp-h">Daily totals · ${monthName(m0)}</div>${colChart(vals, labels)}
+    <div class="xp-h">Compared with ${monthName(p0)}</div>
+    <table class="xp-tbl"><tr><th>Category</th><th class="n">This month</th><th class="n">Last month</th></tr>
+    ${cur.map(([k, v]) => `<tr><td>${e$(catOf(k).category_name)}</td><td class="n">${inr(v)}</td><td class="n">${inr(prev[k] || 0)}</td></tr>`).join("") || '<tr><td colspan="3">No spending yet this month.</td></tr>'}</table>
+    <button class="chipb" data-xmore style="margin-top:12px">Hide details</button>`;
+}
+
+/* ---------- Ledger (SRS 4) ---------- */
+function filtered(){
+  const q = norm(view.q), from = view.from ? new Date(view.from + "T00:00").getTime() : 0, to = view.to ? new Date(view.to + "T00:00").getTime() + DAY : Infinity;
+  return live().filter(e => (!view.cat || e.category_id === view.cat) && e.transaction_datetime >= from && e.transaction_datetime < to
+    && (!view.tag || (e.tags || []).includes(view.tag))
+    && (!q || norm([e.description, e.notes, (e.tags || []).join(" "), catOf(e.category_id).category_name].join(" ")).includes(q)))
+    .sort((a, b) => b.transaction_datetime - a.transaction_datetime);
+}
+function ledgerView(){
+  const list = filtered(), tags = [...new Set(live().flatMap(e => e.tags || []))].sort();
+  let html = `<div class="xp-filters">
+      <input type="search" id="xq" placeholder="Search description, notes, tags" value="${e$(view.q)}" aria-label="Search expenses">
+      <select id="xcat" aria-label="Category"><option value="">All categories</option>${CATS.map(c => `<option value="${c.category_id}" ${view.cat === c.category_id ? "selected" : ""}>${e$(c.category_name)}</option>`).join("")}</select>
+      ${tags.length ? `<select id="xtag" aria-label="Tag"><option value="">All tags</option>${tags.map(t => `<option ${view.tag === t ? "selected" : ""}>${e$(t)}</option>`).join("")}</select>` : ""}
+      <label class="xp-dl">From<input type="date" id="xfrom" value="${e$(view.from)}"></label><label class="xp-dl">To<input type="date" id="xto" value="${e$(view.to)}"></label>
+    </div><div class="sub">${list.length} expense${list.length === 1 ? "" : "s"} · ${inr(sum(list))}${view.q || view.cat || view.tag || view.from || view.to ? ' · <button class="chipb" data-xclear>Clear filters</button>' : ""}</div>`;
+  if (!list.length) return html + '<div class="xp-empty" style="margin-top:10px">Nothing matches.</div>';
+  let day = "";
+  for (const e of list.slice(0, view.show)){
+    const d = ymd(e.transaction_datetime);
+    if (d !== day){ day = d; const dt = sum(list.filter(x => ymd(x.transaction_datetime) === d)); html += `<div class="xp-h" style="font-size:13px;margin:14px 0 0">${fmtDay(e.transaction_datetime)}<small>${inr(dt)}</small></div>`; }
+    html += rowHtml(e);
+  }
+  if (list.length > view.show) html += `<button class="chipb" data-xshow style="margin-top:10px">Show more</button>`;
+  return html;
+}
+
+/* ---------- Calendar (SRS 9) ---------- */
+function calendarView(){
+  const m0 = view.calMonth || startOfMonth(Date.now()), d = new Date(m0), y = d.getFullYear(), mo = d.getMonth(), n = daysIn(y, mo);
+  const lead = (d.getDay() - weekStartDay() + 7) % 7, names = [];
+  for (let i = 0; i < 7; i++) names.push(new Date(2024, 0, 7 + ((weekStartDay() + i) % 7)).toLocaleDateString([], { weekday: "narrow" }));
+  const month = inRange(m0, addMonths(m0, 1));
+  let cells = "";
+  for (let i = 0; i < lead; i++) cells += '<button class="blank" tabindex="-1" aria-hidden="true"></button>';
+  for (let i = 1; i <= n; i++){
+    const a = new Date(y, mo, i).getTime(), t = sum(month.filter(e => e.transaction_datetime >= a && e.transaction_datetime < a + DAY));
+    cells += `<button class="${t ? "has" : ""} ${ymd(a) === ymd(Date.now()) ? "today" : ""} ${view.calDay === a ? "sel" : ""}" data-xday="${a}" aria-label="${fmtDate(a)}${t ? ", " + inr(t) : ", no expenses"}"><span class="d">${i}</span><span class="t">${t ? inrShort(t) : ""}</span></button>`;
+  }
+  let html = `<div class="xp-nav"><button class="chipb" data-xcal="-1" aria-label="Previous month">‹</button><b>${monthName(m0)} · ${inr(sum(month))}</b><button class="chipb" data-xcal="1" aria-label="Next month">›</button></div>
+    <div class="xp-cal">${names.map(x => `<span class="hd">${x}</span>`).join("")}${cells}</div>`;
+  if (view.calDay){
+    const list = inRange(view.calDay, view.calDay + DAY).sort((a, b) => a.transaction_datetime - b.transaction_datetime);
+    html += `<div class="xp-h">${fmtDay(view.calDay)}<small>${inr(sum(list))}</small></div>${list.length ? list.map(rowHtml).join("") : '<div class="xp-empty">No expenses on this day.</div>'}
+      <button class="chipb" data-xadd-day="${view.calDay}" style="margin-top:10px">＋ Add on this day</button>`;
+  }
+  return html;
+}
+
+/* ---------- Reports (SRS 8) ---------- */
+function reportsView(){
+  const w0 = startOfWeek(Date.now()) + view.wk * 7 * DAY, pw = w0 - 7 * DAY;
+  const wl = inRange(w0, w0 + 7 * DAY), pl = inRange(pw, w0);
+  const wv = [], wp = [], wlab = [];
+  for (let i = 0; i < 7; i++){ const a = w0 + i * DAY; wv.push(sum(inRange(a, a + DAY))); wp.push(sum(inRange(pw + i * DAY, pw + (i + 1) * DAY))); wlab.push({ short: new Date(a).toLocaleDateString([], { weekday: "narrow" }), full: fmtDay(a) }); }
+  const m0 = addMonths(startOfMonth(Date.now()), view.mo), p0 = addMonths(m0, -1), ml = inRange(m0, addMonths(m0, 1)), mt = sum(ml), pt = sum(inRange(p0, m0));
+  const cats = byCat(ml), y = new Date(m0).getFullYear(), mo = new Date(m0).getMonth(), n = daysIn(y, mo), mv = [], mlab = [];
+  for (let d = 1; d <= n; d++){ const a = new Date(y, mo, d).getTime(); mv.push(sum(inRange(a, a + DAY))); mlab.push({ short: d % 5 === 1 ? String(d) : "", full: fmtDate(a) }); }
+  const bud = budgetStatus(m0);
+  return `<div class="xp-nav"><button class="chipb" data-xwk="-1" aria-label="Previous week">‹</button><b>Week of ${fmtDate(w0)}</b><button class="chipb" data-xwk="1" aria-label="Next week" ${view.wk >= 0 ? "disabled" : ""}>›</button></div>
+    <div class="xp-tiles" style="grid-template-columns:1fr 1fr"><div class="xp-tile"><div class="k">Week total</div><div class="v">${inr(sum(wl))}</div></div>
+      <div class="xp-tile"><div class="k">Previous week</div><div class="v">${inr(sum(pl))}</div></div></div>
+    <div class="sub" style="margin:6px 0">${pctChange(sum(wl), sum(pl))}</div>
+    <div class="xp-legend"><span><i class="xp-sw" style="background:var(--x2)"></i>Previous week</span><span><i class="xp-sw" style="background:var(--x1)"></i>This week</span></div>
+    ${colChart(wv, wlab, wp)}
+    <div class="xp-h">Week by category</div>${catBars(wl, sum(wl))}
+    <div class="xp-nav" style="margin-top:24px"><button class="chipb" data-xmo="-1" aria-label="Previous month">‹</button><b>${monthName(m0)}</b><button class="chipb" data-xmo="1" aria-label="Next month" ${view.mo >= 0 ? "disabled" : ""}>›</button></div>
+    <div class="xp-tiles" style="grid-template-columns:1fr 1fr"><div class="xp-tile"><div class="k">Month total</div><div class="v">${inr(mt)}</div></div>
+      <div class="xp-tile"><div class="k">Highest category</div><div class="v" style="font-size:16px">${cats.length ? e$(catOf(cats[0][0]).category_name) + "<br>" + inr(cats[0][1]) : "—"}</div></div></div>
+    <div class="sub" style="margin:6px 0">${monthName(p0)}: ${inr(pt)} · ${pctChange(mt, pt)}</div>
+    <div class="xp-h">Daily trend</div>${colChart(mv, mlab)}
+    <div class="xp-h">Category totals</div>${catBars(ml, mt)}
+    ${bud.length ? `<div class="xp-h">Budget use</div>${bud.map(budgetHtml).join("")}` : ""}
+    <div class="inline" style="margin-top:14px"><button class="btn" data-xpdf="month:${m0}">PDF for ${monthName(m0)}</button><button class="btn" data-xpdf="week:${w0}">PDF for this week</button></div>`;
+}
+
+/* ---------- Budgets (SRS 7) ---------- */
+function budgetHtml(s){
+  const name = s.b.category_id ? catOf(s.b.category_id).icon + " " + catOf(s.b.category_id).category_name : "Whole month";
+  const cls = s.pct >= 1 ? "b" : s.pct >= .8 ? "w" : "";
+  return `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:8px"><b>${e$(name)}</b><span>${inr(s.spent)} / ${inr(s.b.amount_limit)}</span></div>
+    <div class="xp-meter" role="img" aria-label="${Math.round(s.pct * 100)}% used"><i class="${cls}" style="width:${Math.min(100, s.pct * 100)}%"></i></div>
+    <div class="sub">${s.left >= 0 ? inr(s.left) + " remaining" : inr(-s.left) + " over budget"} · ${Math.round(s.pct * 100)}% used</div></div>`;
+}
+function budgetsView(){
+  const st = budgetStatus(startOfMonth(Date.now()));
+  return `<div class="sub">Limits repeat every month. You get one alert at 80% and one when a budget is exceeded.</div>
+    <div class="xp-h">${monthName(Date.now())}</div>${st.length ? st.map(s => budgetHtml(s) + `<div class="inline" style="margin:4px 0 6px"><button class="chipb" data-xbedit="${e$(s.b.budget_id)}">Change</button><button class="chipb" data-xbdel="${e$(s.b.budget_id)}">Remove</button></div>`).join("") : '<div class="xp-empty">No budgets yet.</div>'}
+    <div class="xp-h">Set a budget</div>
+    <div class="xp-filters"><select id="xbcat" aria-label="Budget for"><option value="">Whole month (all categories)</option>${activeCats().map(c => `<option value="${c.category_id}">${e$(c.category_name)}</option>`).join("")}</select>
+      <input id="xbamt" inputmode="decimal" placeholder="Monthly limit, ₹" aria-label="Monthly limit in rupees"><button class="btn primary" data-xbsave>Save budget</button></div>
+    <div class="xp-err" id="xberr"></div>`;
+}
+
+/* ---------- Recurring (SRS 6) ---------- */
+function recurringView(){
+  const det = detectRecurring(), rules = RULES.filter(r => !r.is_deleted && r.status !== "cancelled");
+  let html = `<div class="sub">HUNTER looks at the last 3 months for payments that repeat every month. These are only suggestions: nothing repeats until you approve it.</div>`;
+  html += `<div class="xp-h">Suggestions <small>${det.length}</small></div>` + (det.length ? det.map(d => `<div class="card" style="margin-bottom:8px"><b>${catOf(d.category_id).icon} ${e$(d.description)}</b> · ${inr(d.amount)} · ${e$(catOf(d.category_id).category_name)}
+      <div class="sub">Seen: ${d.dates.map(fmtDate).join(", ")}</div><div class="sub">Confidence: <b>${d.confidence}</b> · ${e$(d.reason)}</div>
+      <div class="inline" style="margin-top:8px"><button class="btn primary" data-xrok="${e$(d.key)}">Approve monthly on day ${d.due_day}</button><button class="btn" data-xrno="${e$(d.key)}">Not recurring</button></div></div>`).join("") : '<div class="xp-empty">No repeating payments found yet. Record a few months of expenses with the same description, or add a rule yourself below.</div>');
+  html += `<div class="xp-h">Your monthly rules <small>${rules.length}</small></div>` + (rules.length ? rules.map(r => `<div class="card" style="margin-bottom:8px"><b>${catOf(r.category_id).icon} ${e$(r.description)}</b> · ${inr(r.amount)}
+      <div class="sub">${r.status === "active" ? "Active" : "Paused"} · every month on day ${r.due_day}${r.status === "active" ? " · next " + fmtDate(nextDue(r)) : ""}${r.last_generated_period ? " · last added for " + monthName(dueAt(r.last_generated_period, 1)) : ""}</div>
+      <div class="inline" style="margin-top:8px">${r.status === "active" ? `<button class="chipb" data-xrpause="${r.recurring_id}">Pause</button>` : `<button class="chipb" data-xrresume="${r.recurring_id}">Resume</button>`}
+      <button class="chipb" data-xredit="${r.recurring_id}">Edit</button><button class="chipb" data-xrfix="${r.recurring_id}">Add a missed month</button><button class="chipb" data-xrcancel="${r.recurring_id}">Cancel rule</button></div></div>`).join("") : '<div class="xp-empty">No rules yet.</div>');
+  html += `<button class="btn" data-xrnew style="margin-top:10px">＋ New monthly rule</button>`;
+  return html;
+}
+
+/* ---------- Gmail/SMS suggestions ---------- */
+function suggestView(){
+  const sug = suggestions();
+  return `<div class="sub">Debits HUNTER found in your Gmail and bank SMS over the last 45 days. Add the ones that are expenses; card-bill payments and money you received are left out already.</div>
+    ${sug.length ? sug.map(s => `<div class="xp-row" style="cursor:default"><span class="ic" aria-hidden="true">${catOf(s.category_id).icon}</span><b>${e$(s.t.merchant)}</b><span class="v">₹${Math.round(s.t.amount).toLocaleString("en-IN")}</span>
+      <span class="s">${fmtDay(s.t.date)} ${fmtTime(s.t.date)} · ${e$(s.t.src)} ${e$(s.t.bank || "")} · ${e$(catOf(s.category_id).category_name)}?
+      <button class="chipb" data-xsadd="${e$(s.t.id)}">Add</button><button class="chipb" data-xsno="${e$(s.t.id)}">Not an expense</button></span></div>`).join("")
+      : '<div class="xp-empty">Nothing new to review. Connect Gmail or allow SMS in Tools → Spends to get suggestions.</div>'}`;
+}
+
+/* ---------- Export, reminder, categories, sync (SRS 11, 13, 15) ---------- */
+function syncLine(){
+  if (!window.HunterSync) return "";
+  const s = HunterSync.state();
+  if (!s.configured) return `<div class="xp-sync" style="margin-top:8px"><span class="dot"></span>Google Drive sync is off · <button class="chipb" data-xtab="more">Set up</button></div>`;
+  const pending = EXP.filter(e => e.sync_status !== "synced").length + RULES.filter(r => r.sync_status !== "synced").length + BUDGETS.filter(b => b.sync_status !== "synced").length;
+  const cls = s.error ? "bad" : pending ? "warn" : "ok";
+  return `<div class="xp-sync" style="margin-top:8px"><span class="dot ${cls}"></span>${s.error ? "Sync error: " + e$(s.error) : pending ? pending + " change" + (pending > 1 ? "s" : "") + " waiting to sync" : "Synced" + (s.last ? " · " + fmtTime(s.last) : "")}
+    <button class="chipb" data-xsync>Sync now</button></div>`;
+}
+function moreView(){
+  const lb = LS.get("hunter.lastBackup", 0);
+  return `<div class="card"><b>Export</b><div class="sub">For Excel / Power BI (CSV) or to share (PDF). Uses the period and filters below.</div>
+      <div class="xp-filters" style="margin-top:8px"><label class="xp-dl">From<input type="date" id="xefrom" value="${e$(view.from)}"></label><label class="xp-dl">To<input type="date" id="xeto" value="${e$(view.to)}"></label>
+      <select id="xecat" aria-label="Category"><option value="">All categories</option>${CATS.map(c => `<option value="${c.category_id}">${e$(c.category_name)}</option>`).join("")}</select></div>
+      <div class="inline"><button class="btn primary" data-xcsv>Export CSV</button><button class="btn" data-xpdf="range">Export PDF statement</button></div></div>
+    <div class="card" style="margin-top:10px"><b>Daily reminder</b><div class="sub">One notification a day: "Have you recorded today's expenses?"</div>
+      <div class="xp-filters" style="margin-top:8px;align-items:center"><label class="xp-chk"><input type="checkbox" id="xremon" ${SETTINGS.reminder_enabled ? "checked" : ""}> Remind me every day at</label>
+      <input type="time" id="xremt" value="${e$(SETTINGS.reminder_time)}" aria-label="Reminder time"><button class="btn" data-xremsave>Save</button></div><div class="sub" id="xremres"></div></div>
+    <div class="card" style="margin-top:10px"><b>Google Drive sync & backup</b><div id="xsyncbox">${window.HunterSync ? HunterSync.panel() : '<div class="sub">Loading…</div>'}</div>
+      <div class="sub" style="margin-top:8px">Encrypted backup file (everything, including receipts): Settings → Backup. Last backup: <b>${lb ? fmtDate(lb) + " " + fmtTime(lb) : "never"}</b>.</div></div>
+    <div class="card" style="margin-top:10px"><b>Settings</b>
+      <div class="xp-filters" style="margin-top:8px;align-items:center"><label for="xwks" style="font-size:14px">Week starts on</label><select id="xwks">${[1, 0, 6].map(d => `<option value="${d}" ${weekStartDay() === d ? "selected" : ""}>${new Date(2024, 0, 7 + d).toLocaleDateString([], { weekday: "long" })}</option>`).join("")}</select></div>
+      <div class="sub">Categories: ${activeCats().map(c => c.icon + " " + e$(c.category_name)).join(" · ")}. Dates and totals use this phone's time zone (${e$(Intl.DateTimeFormat().resolvedOptions().timeZone || "local")}).</div></div>`;
+}
+
+/* ---------- render ---------- */
+function render(){
+  if (!ready){ TV.innerHTML = shell('<div class="sub">Opening your expenses…</div>'); bindTools(); whenReady().then(render); return; }
+  const body = { home: homeView, ledger: ledgerView, calendar: calendarView, reports: reportsView, budgets: budgetsView, recurring: recurringView, more: moreView, suggest: suggestView }[view.tab] || homeView;
+  const y = TV.scrollTop;
+  TV.innerHTML = shell(body());
+  TV.scrollTop = y;
+  bindTools(); bind();
+}
+function bind(){
+  const q = s => TV.querySelector(s), on = (s, fn) => TV.querySelectorAll(s).forEach(b => b.onclick = ev => fn(b, ev));
+  on("[data-xtab]", b => { view.tab = b.dataset.xtab; TV.scrollTop = 0; render(); });
+  on("[data-xadd]", () => openSheet(null));
+  on("[data-xadd-day]", b => { const d = new Date(+b.dataset.xaddDay), n = new Date(); d.setHours(n.getHours(), n.getMinutes()); openSheet(null, { transaction_datetime: d.getTime() }); });
+  on("[data-xopen]", b => { const e = EXP.find(x => x.expense_id === b.dataset.xopen); if (e) openSheet(e); });
+  on("[data-xmore]", () => { view.more = !view.more; render(); });
+  on("[data-xcap]", b => { const c = q("#xpCap"); if (c) c.textContent = b.dataset.xcap; TV.querySelectorAll("[data-xcap]").forEach(x => x.style.opacity = x === b ? "1" : ".55"); });
+  on("[data-xshow]", () => { view.show += 60; render(); });
+  on("[data-xclear]", () => { Object.assign(view, { q: "", cat: "", tag: "", from: "", to: "" }); render(); });
+  const qi = q("#xq"); if (qi){ let t; qi.oninput = () => { clearTimeout(t); t = setTimeout(() => { view.q = qi.value; render(); const n = q("#xq"); if (n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); }; }
+  for (const [id, k] of [["#xcat", "cat"], ["#xtag", "tag"], ["#xfrom", "from"], ["#xto", "to"]]){ const el = q(id); if (el) el.onchange = () => { view[k] = el.value; render(); }; }
+  on("[data-xcal]", b => { view.calMonth = addMonths(view.calMonth || startOfMonth(Date.now()), +b.dataset.xcal); view.calDay = null; render(); });
+  on("[data-xday]", b => { view.calDay = +b.dataset.xday; render(); });
+  on("[data-xwk]", b => { view.wk = Math.min(0, view.wk + +b.dataset.xwk); render(); });
+  on("[data-xmo]", b => { view.mo = Math.min(0, view.mo + +b.dataset.xmo); render(); });
+  /* suggestions */
+  on("[data-xsadd]", b => { const s = suggestions().find(x => x.t.id === b.dataset.xsadd); if (s) openSheet(null, { amount: Math.round(s.t.amount * 100), category_id: s.category_id, description: s.t.merchant, transaction_datetime: s.t.date, source: s.t.src === "SMS" ? "sms" : "gmail", source_ref: s.t.id }); });
+  on("[data-xsno]", async b => { await setMeta("suggestDismissed", Object.assign({}, META.suggestDismissed, { [b.dataset.xsno]: Date.now() })); render(); });
+  /* budgets */
+  on("[data-xbsave]", async () => {
+    const amt = toPaise(q("#xbamt").value), cat = q("#xbcat").value || null, err = q("#xberr");
+    if (!(amt > 0)) { err.textContent = "Enter a monthly limit in rupees, for example 5000."; return; }
+    const b = budgetFor(cat) || { budget_id: uid(), category_id: cat, period_month: "*", created_at: Date.now(), version: 0 };
+    Object.assign(b, { amount_limit: amt, updated_at: Date.now(), version: (b.version || 0) + 1, is_deleted: false, sync_status: "pending" });
+    await put("budgets", b); const i = BUDGETS.findIndex(x => x.budget_id === b.budget_id); if (i >= 0) BUDGETS[i] = b; else BUDGETS.push(b);
+    changed(); toast("Budget saved"); render();
+  });
+  on("[data-xbedit]", b => { const x = BUDGETS.find(y => y.budget_id === b.dataset.xbedit); if (!x) return; q("#xbcat").value = x.category_id || ""; q("#xbamt").value = rupees(x.amount_limit); q("#xbamt").focus(); });
+  on("[data-xbdel]", async b => { const x = BUDGETS.find(y => y.budget_id === b.dataset.xbdel); if (!x || !confirm("Remove this budget?")) return;
+    Object.assign(x, { is_deleted: true, updated_at: Date.now(), version: (x.version || 0) + 1, sync_status: "pending" }); await put("budgets", x); changed(); render(); });
+  /* recurring */
+  on("[data-xrok]", async b => { const d = detectRecurring().find(x => x.key === b.dataset.xrok); if (!d) return;
+    const last = d.dates[d.dates.length - 1];
+    await saveRule({ recurring_id: uid(), description: d.description, amount: d.amount, category_id: d.category_id, frequency: "monthly", due_day: d.due_day,
+      start_date: addMonths(startOfMonth(last), 1), end_date: null, status: "active", confirmed_at: Date.now(), last_generated_period: periodOf(last), created_at: Date.now(), is_deleted: false });
+    toast("Rule approved. It adds this expense every month."); render(); });
+  on("[data-xrno]", async b => { await setMeta("recurringDismissed", Object.assign({}, META.recurringDismissed, { [b.dataset.xrno]: Date.now() })); render(); });
+  const rule = id => RULES.find(r => r.recurring_id === id);
+  on("[data-xrpause]", async b => { const r = rule(b.dataset.xrpause); r.status = "paused"; r.paused_at = Date.now(); await saveRule(r); render(); });
+  on("[data-xrresume]", async b => { const r = rule(b.dataset.xrresume); r.status = "active";
+    // paused months stay skipped; this month is added if its day has passed
+    r.last_generated_period = prevPeriod(periodOf(Date.now())); await saveRule(r); await runRecurring(); render(); });
+  on("[data-xrcancel]", async b => { if (!confirm("Cancel this rule? Expenses already added stay in your ledger.")) return; const r = rule(b.dataset.xrcancel); r.status = "cancelled"; r.end_date = Date.now(); await saveRule(r); render(); });
+  on("[data-xrfix]", async b => { const r = rule(b.dataset.xrfix); const m = prompt("Which month was missed? (YYYY-MM)", prevPeriod(periodOf(Date.now())));
+    if (!m) return; if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) { toast("Use the form YYYY-MM, e.g. 2026-11"); return; }
+    const added = await generateOccurrence(r, m); toast(added ? "Added for " + m : "That month already has this expense (or it was deleted on purpose)."); render(); });
+  on("[data-xredit]", b => ruleSheet(rule(b.dataset.xredit)));
+  on("[data-xrnew]", () => ruleSheet(null));
+  /* more */
+  on("[data-xcsv]", () => exportCsv(exportList()));
+  on("[data-xpdf]", b => { const v = b.dataset.xpdf; let a, z, title;
+    if (v === "range"){ const l = exportList(); exportPdf(l.list, l.title); return; }
+    const [k, t] = v.split(":"); a = +t;
+    if (k === "month"){ z = addMonths(a, 1); title = "Monthly statement · " + monthName(a); } else { z = a + 7 * DAY; title = "Weekly statement · " + fmtDate(a) + " to " + fmtDate(z - DAY); }
+    exportPdf(inRange(a, z).sort((x, y) => x.transaction_datetime - y.transaction_datetime), title, a, z); });
+  on("[data-xremsave]", saveReminder);
+  const wk = q("#xwks"); if (wk) wk.onchange = async () => { SETTINGS.week_start_day = +wk.value; await setMeta("settings", SETTINGS); toast("Week start saved"); };
+  on("[data-xsync]", () => window.HunterSync && HunterSync.now(true));
+  if (window.HunterSync && q("#xsyncbox")) HunterSync.bindPanel(q("#xsyncbox"));
+}
+
+/* ---------- add / edit sheet (SRS 2, 12) ---------- */
+let sheetEl = null;
+function closeSheet(){ if (sheetEl){ sheetEl.remove(); sheetEl = null; } }
+async function openSheet(e, preset){
+  closeSheet();
+  const v = Object.assign({ amount: "", category_id: "", description: "", notes: "", tags: [], transaction_datetime: Date.now() }, e || {}, preset || {});
+  const receipts = e ? (await Promise.all((e.receipt_ids || []).map(id => getOne("receipts", id)))).filter(r => r && !r.is_deleted && r.blob) : [];
+  let newBlob = null;
+  sheetEl = document.createElement("div"); sheetEl.className = "xp-sheet"; sheetEl.setAttribute("role", "dialog"); sheetEl.setAttribute("aria-label", e ? "Edit expense" : "Add expense");
+  sheetEl.innerHTML = `<div><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${e ? "Edit expense" : "Add expense"}</h3><button class="chipb" data-xclose aria-label="Close">✕</button></div>
+    <label for="xa">Amount (₹)</label><input id="xa" class="xp-amt" inputmode="decimal" autocomplete="off" placeholder="0" value="${v.amount ? rupees(v.amount) : ""}">
+    <label>Category</label><div class="xp-chips" id="xc">${activeCats().concat(CATS.filter(c => !c.is_active && c.category_id === v.category_id)).map(c => `<button class="chipb ${v.category_id === c.category_id ? "on" : ""}" data-c="${c.category_id}">${c.icon} ${e$(c.category_name)}</button>`).join("")}</div>
+    <label for="xd">Description</label><input id="xd" maxlength="140" placeholder="e.g. Petrol" value="${e$(v.description)}">
+    <label for="xt">Date & time</label><input id="xt" type="datetime-local" value="${localInput(v.transaction_datetime)}">
+    <label for="xg">Tags (optional, comma separated)</label><input id="xg" placeholder="office lunch, weekend trip" value="${e$((v.tags || []).join(", "))}">
+    <label for="xn">Notes (optional)</label><textarea id="xn" rows="2" maxlength="2000">${e$(v.notes)}</textarea>
+    <label>Receipt (optional)</label><div class="inline" id="xr">${receipts.map(r => `<button class="chipb" data-xrcpt="${r.receipt_id}" aria-label="Open receipt"><img class="xp-thumb" alt="" src="${URL.createObjectURL(r.blob)}"></button>`).join("")}
+      <button class="chipb" data-xcam>📷 Take photo</button><button class="chipb" data-xpick>🖼️ Choose photo</button></div>
+    <div class="xp-err" id="xerr" role="alert"></div>
+    <div class="inline" style="margin-top:10px"><button class="btn primary" data-xsave style="flex:1;min-height:48px">Save</button>${e ? '<button class="btn danger" data-xdel>Delete</button>' : ""}</div></div>`;
+  document.body.appendChild(sheetEl);
+  const q = s => sheetEl.querySelector(s);
+  sheetEl.addEventListener("click", ev => { if (ev.target === sheetEl) closeSheet(); });
+  q("[data-xclose]").onclick = closeSheet;
+  sheetEl.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { v.category_id = b.dataset.c; sheetEl.querySelectorAll("[data-c]").forEach(x => x.classList.toggle("on", x === b)); });
+  sheetEl.querySelectorAll("[data-xrcpt]").forEach(b => b.onclick = () => { const r = receipts.find(x => x.receipt_id === b.dataset.xrcpt); if (r) showReceipt(r.blob); });
+  const takePhoto = async capture => {
+    const f = await pickFile("image/*", capture); if (!f) return;
+    try { newBlob = await compressImage(f); q("#xr").insertAdjacentHTML("afterbegin", `<img class="xp-thumb" alt="New receipt" src="${URL.createObjectURL(newBlob)}">`); }
+    catch (err) { q("#xerr").textContent = err.message; }
+  };
+  q("[data-xcam]").onclick = () => takePhoto("environment");
+  q("[data-xpick]").onclick = () => takePhoto(null);
+  setTimeout(() => { if (!e) q("#xa").focus(); }, 60);
+  q("[data-xsave]").onclick = async () => {
+    const amount = toPaise(q("#xa").value), err = q("#xerr");
+    if (!(amount > 0)) { err.textContent = "Enter an amount greater than zero, like 150 or 99.50."; q("#xa").focus(); return; }
+    if (!v.category_id) { err.textContent = "Choose a category."; return; }
+    const t = q("#xt").value ? new Date(q("#xt").value).getTime() : Date.now();
+    try {
+      const fields = { amount, category_id: v.category_id, description: q("#xd").value, notes: q("#xn").value, tags: q("#xg").value.split(","), transaction_datetime: t };
+      if (preset && preset.source) Object.assign(fields, { source: preset.source, source_ref: preset.source_ref });
+      let saved = await saveExpense(fields, e);
+      if (newBlob){ const r = await addReceipt(saved.expense_id, newBlob); saved = await saveExpense(Object.assign({}, saved, { receipt_ids: [...(saved.receipt_ids || []), r.receipt_id] }), saved); }
+      closeSheet(); toast(e ? "Expense updated" : "Saved " + inr(amount) + " · " + catOf(v.category_id).category_name); render();
+    } catch (x) { err.textContent = x.message; }
+  };
+  if (e) q("[data-xdel]").onclick = async () => { if (!confirm("Delete this " + inr(e.amount) + " expense?")) return; await deleteExpense(e); closeSheet(); toast("Expense deleted"); render(); };
+}
+function showReceipt(blob){
+  const d = document.createElement("div"); d.className = "xp-sheet"; d.style.alignItems = "center";
+  d.innerHTML = `<div style="border-radius:16px;margin:12px;text-align:center"><img alt="Receipt" src="${URL.createObjectURL(blob)}" style="max-width:100%;max-height:78vh;border-radius:10px"><div class="inline" style="justify-content:center;margin-top:10px"><button class="btn" data-x>Close</button></div></div>`;
+  d.onclick = ev => { if (ev.target === d || ev.target.dataset.x !== undefined) d.remove(); };
+  document.body.appendChild(d);
+}
+function ruleSheet(r){
+  closeSheet();
+  const v = r || { description: "", amount: 0, category_id: "other", due_day: new Date().getDate() };
+  sheetEl = document.createElement("div"); sheetEl.className = "xp-sheet"; sheetEl.setAttribute("role", "dialog");
+  sheetEl.innerHTML = `<div><h3 style="margin:0">${r ? "Edit monthly rule" : "New monthly rule"}</h3>
+    <label for="rd">Description</label><input id="rd" value="${e$(v.description)}" placeholder="e.g. Netflix">
+    <label for="ra">Amount (₹)</label><input id="ra" inputmode="decimal" value="${v.amount ? rupees(v.amount) : ""}">
+    <label for="rc">Category</label><select id="rc">${activeCats().map(c => `<option value="${c.category_id}" ${v.category_id === c.category_id ? "selected" : ""}>${e$(c.category_name)}</option>`).join("")}</select>
+    <label for="rday">Day of month (1–31; short months use their last day)</label><input id="rday" type="number" min="1" max="31" value="${v.due_day}">
+    <div class="xp-err" id="rerr"></div><div class="inline" style="margin-top:10px"><button class="btn primary" data-rsave>Save rule</button><button class="btn" data-rclose>Cancel</button></div></div>`;
+  document.body.appendChild(sheetEl);
+  const q = s => sheetEl.querySelector(s);
+  q("[data-rclose]").onclick = closeSheet;
+  q("[data-rsave]").onclick = async () => {
+    const amt = toPaise(q("#ra").value), day = +q("#rday").value, d = q("#rd").value.trim();
+    if (!d) { q("#rerr").textContent = "Add a description."; return; }
+    if (!(amt > 0)) { q("#rerr").textContent = "Enter an amount greater than zero."; return; }
+    if (!(day >= 1 && day <= 31)) { q("#rerr").textContent = "Day must be 1 to 31."; return; }
+    const now = Date.now(), rule = r ? Object.assign({}, r) : { recurring_id: uid(), frequency: "monthly", status: "active", confirmed_at: now, created_at: now, is_deleted: false,
+      start_date: startOfDay(now), end_date: null, last_generated_period: dueAt(periodOf(now), day) <= now ? periodOf(now) : prevPeriod(periodOf(now)) };
+    Object.assign(rule, { description: d, amount: amt, category_id: q("#rc").value, due_day: day });
+    rule.next_due_date = nextDue(rule);
+    await saveRule(rule); closeSheet(); toast(r ? "Rule updated" : "Rule added: it starts from the next due date."); render();
+  };
+}
+
+/* ---------- reminder ---------- */
+async function saveReminder(){
+  const on = TV.querySelector("#xremon").checked, t = TV.querySelector("#xremt").value || "21:00", res = TV.querySelector("#xremres");
+  SETTINGS.reminder_enabled = on; SETTINGS.reminder_time = t; await setMeta("settings", SETTINGS);
+  if (typeof NATIVE === "undefined" || !NATIVE){ res.textContent = "Daily reminders work in the HUNTER Android app."; return; }
+  try {
+    if (!on){ await hp("remindCancel", { rid: "expense-daily" }); res.textContent = "Daily reminder is off."; return; }
+    const [h, m] = t.split(":").map(Number), d = new Date(); d.setHours(h, m, 0, 0); if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+    const r = await hp("remindDaily", { rid: "expense-daily", at: d.getTime(), title: "HUNTER expenses", text: "Have you recorded today's expenses? Update your expense ledger." });
+    res.textContent = `✓ Every day at ${t}.` + (r === "approximate" ? " Android may deliver it a few minutes late on this phone (exact alarms are limited)." : "");
+  } catch (x) { res.textContent = x.message === "permission_denied" ? "Allow notifications for HUNTER to get the reminder." : "Couldn't set it: " + x.message; }
+}
+
+/* ======================= export (SRS 13) ======================= */
+function exportList(){
+  const f = TV.querySelector("#xefrom"), t = TV.querySelector("#xeto"), c = TV.querySelector("#xecat");
+  const from = f && f.value ? new Date(f.value + "T00:00").getTime() : 0, to = t && t.value ? new Date(t.value + "T00:00").getTime() + DAY : Infinity, cat = c ? c.value : "";
+  const list = live().filter(e => e.transaction_datetime >= from && e.transaction_datetime < to && (!cat || e.category_id === cat)).sort((a, b) => a.transaction_datetime - b.transaction_datetime);
+  const title = "Expense statement · " + (from ? fmtDate(from) : "all time") + (to < Infinity ? " to " + fmtDate(to - DAY) : "") + (cat ? " · " + catOf(cat).category_name : "");
+  return Object.assign(list, { list, title });
+}
+function csvCell(v){ let s = String(v == null ? "" : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function exportCsv(list){
+  if (!list.length) { toast("Nothing to export for that period."); return; }
+  const head = ["expense_id", "date", "time", "amount_inr", "category", "description", "notes", "tags", "recurring", "source"];
+  const rows = list.map(e => { const d = new Date(e.transaction_datetime);
+    return [e.expense_id, ymd(d), pad(d.getHours()) + ":" + pad(d.getMinutes()), (e.amount / 100).toFixed(2), catOf(e.category_id).category_name, e.description, e.notes, (e.tags || []).join("; "), e.recurring_rule_id ? "yes" : "no", e.source || "manual"]; });
+  const csv = "﻿" + [head, ...rows].map(r => r.map(csvCell).join(",")).join("\r\n");
+  downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "hunter-expenses-" + ymd(Date.now()) + ".csv");
+  toast("CSV saved: " + list.length + " expenses");
+}
+/* Tiny PDF writer (text only, Helvetica, A4). No outside library, nothing leaves the phone. */
+function exportPdf(list, title){
+  if (!list.length) { toast("Nothing to export for that period."); return; }
+  const A = s => String(s).normalize("NFKD").replace(/₹/g, "Rs ").replace(/[^\x20-\x7e]/g, "").replace(/[\\()]/g, "\\$&");
+  const R = p => "Rs " + (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pages = []; let ops = [], y = 800;
+  const text = (x, yy, s, size = 10, bold) => ops.push(`BT /${bold ? "F2" : "F1"} ${size} Tf ${x} ${yy} Td (${A(s)}) Tj ET`);
+  const right = (x, yy, s, size = 10, bold) => text(x - A(s).length * size * 0.5, yy, s, size, bold);
+  const line = yy => ops.push(`0.8 G 40 ${yy} m 555 ${yy} l S 0 G`);
+  const newPage = () => { if (ops.length) pages.push(ops); ops = []; y = 800; };
+  text(40, y, "HUNTER", 9, true); right(555, y, "Generated " + fmtDate(Date.now()) + " " + fmtTime(Date.now()), 9); y -= 26;
+  text(40, y, title, 15, true); y -= 22;
+  const total = sum(list); text(40, y, "Total spent: " + R(total) + "   (" + list.length + " expenses)", 11, true); y -= 22;
+  text(40, y, "By category", 11, true); y -= 15;
+  for (const [k, v] of byCat(list)){ text(50, y, catOf(k).category_name, 10); right(300, y, R(v), 10); right(360, y, Math.round(v / total * 100) + "%", 10); y -= 14; }
+  y -= 10; text(40, y, "Transactions", 11, true); y -= 16;
+  const header = () => { text(40, y, "Date", 9, true); text(130, y, "Category", 9, true); text(240, y, "Description", 9, true); right(555, y, "Amount", 9, true); y -= 6; line(y); y -= 12; };
+  header();
+  for (const e of list){
+    if (y < 60){ newPage(); header(); }
+    const d = new Date(e.transaction_datetime);
+    text(40, y, ymd(d) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()), 9); text(130, y, catOf(e.category_id).category_name.slice(0, 20), 9);
+    text(240, y, (e.description || "").slice(0, 48) + ((e.tags || []).length ? "  #" + e.tags.join(" #") : "").slice(0, 30), 9); right(555, y, R(e.amount), 9); y -= 14;
+  }
+  if (y < 70) newPage(); y -= 6; line(y); y -= 16; text(40, y, "Total", 10, true); right(555, y, R(total), 10, true);
+  newPage();
+  // assemble
+  const objs = []; const add = s => { objs.push(s); return objs.length; };
+  const f1 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"), f2 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const pagesId = objs.length + 1; objs.push(null);
+  const kids = pages.map((p, i) => {
+    const body = p.join("\n") + `\nBT /F1 8 Tf 520 30 Td (Page ${i + 1} of ${pages.length}) Tj ET`;
+    const c = add(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`);
+    return add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`);
+  });
+  objs[pagesId - 1] = `<< /Type /Pages /Kids [${kids.map(k => k + " 0 R").join(" ")}] /Count ${kids.length} >>`;
+  const cat = add(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
+  let out = "%PDF-1.4\n", offs = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, "0") + " 00000 n \n").join("") + `trailer\n<< /Size ${objs.length + 1} /Root ${cat} 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  downloadBlob(new Blob([out], { type: "application/pdf" }), "hunter-expenses-" + ymd(Date.now()) + ".pdf");
+  toast("PDF saved: " + list.length + " expenses, " + inr(total));
+}
+
+/* ======================= backup hooks (SRS 11) ======================= */
+const blobToB64 = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(",")[1] || ""); fr.readAsDataURL(b); });
+const b64ToBlob = (s, type) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type }); };
+async function dump(){
+  await whenReady();
+  const receipts = [];
+  for (const r of await getAll("receipts")) receipts.push(Object.assign({}, r, { blob: undefined, data: r.blob ? await blobToB64(r.blob) : null }));
+  return { v: 1, expenses: await getAll("expenses"), rules: await getAll("rules"), budgets: await getAll("budgets"), receipts,
+    meta: (await getAll("meta")).filter(m => !/^sync/.test(m.k)) };
+}
+async function load(d){
+  await whenReady();
+  if (!d || d.v !== 1) throw new Error("Unknown expenses backup format");
+  for (const e of d.expenses || []) { const cur = EXP.find(x => x.expense_id === e.expense_id); if (!cur || (e.updated_at || 0) >= (cur.updated_at || 0)) await put("expenses", Object.assign(e, { sync_status: "pending" })); }
+  for (const r of d.rules || []) await put("rules", Object.assign(r, { sync_status: "pending" }));
+  for (const b of d.budgets || []) await put("budgets", Object.assign(b, { sync_status: "pending" }));
+  for (const r of d.receipts || []) { const x = Object.assign({}, r, { blob: r.data ? b64ToBlob(r.data, r.mime_type || "image/jpeg") : null, sync_status: "pending" }); delete x.data; await put("receipts", x); }
+  for (const m of d.meta || []) await put("meta", m);
+}
+
+/* ======================= wiring ======================= */
+window.HunterExpenses = {
+  dump, load, whenReady,
+  _internal: { get EXP(){ return EXP; }, get RULES(){ return RULES; }, get BUDGETS(){ return BUDGETS; }, get META(){ return META; },
+    put, getAll, getOne, setMeta, runRecurring, saveExpense, deleteExpense, detectRecurring, totalsNow, budgetStatus, inRange, sum, catOf,
+    reload: async () => { EXP = await getAll("expenses"); RULES = await getAll("rules"); BUDGETS = await getAll("budgets"); }, render: () => currentPanel === "expenses" && render() }
+};
+const _rt = renderTools;
+renderTools = function(){
+  if (currentPanel === "expenses") return render();
+  _rt();
+  if (currentPanel === "home"){
+    const g = document.querySelector("#toolsView .tgrid");
+    if (g && !g.querySelector('[data-go="expenses"]')){
+      const sub = ready ? (live().length ? inr(totalsNow().month) + " this month" : "Track daily spending") : "Daily spending ledger";
+      g.insertAdjacentHTML("afterbegin", `<button class="tile" data-go="expenses"><i>💰</i><b>Expenses</b><span>${sub}</span></button>`);
+      g.querySelector('[data-go="expenses"]').onclick = () => { view.tab = "home"; openPanel("expenses"); };
+    }
+  }
+};
+window.addEventListener("focus", () => { if (ready) runRecurring(); });
+boot();
+})();

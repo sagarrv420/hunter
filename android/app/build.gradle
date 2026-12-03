@@ -66,7 +66,7 @@ dependencies {
 def webRoot = rootDir.parentFile
 tasks.register("copyWeb", Copy) {
     from(webRoot) {
-        include "index.html", "app.js", "tools.js", "phone.js", "ledger.js", "ui.js", "manifest.json", "icon-*.png", "vendor/**"
+        include "index.html", "app.js", "tools.js", "phone.js", "ledger.js", "expenses.js", "sync.js", "ui.js", "manifest.json", "icon-*.png", "vendor/**"
     }
     into "$buildDir/web/www"
 }

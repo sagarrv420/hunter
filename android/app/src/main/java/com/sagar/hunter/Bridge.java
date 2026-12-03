@@ -292,6 +292,16 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                     ReminderReceiver.schedule(act, a.optString("rid"), a.optLong("at"), a.optString("title", "HUNTER reminder"), a.optString("text"));
                     reply(id, "scheduled");
                 }); break;
+                case "remindDaily": need(id, new String[]{"notify"}, () -> {
+                    boolean exact = ReminderReceiver.schedule(act, a.optString("rid"), a.optLong("at"), a.optString("title", "HUNTER"), a.optString("text"), true);
+                    reply(id, exact ? "exact" : "approximate");
+                }); break;
+                case "keyWrap": bg.execute(() -> {
+                    try { reply(id, keyCrypt(true, a.optString("data"))); } catch (Exception e) { fail(id, "keystore: " + e.getMessage()); }
+                }); break;
+                case "keyUnwrap": bg.execute(() -> {
+                    try { reply(id, keyCrypt(false, a.optString("data"))); } catch (Exception e) { fail(id, "keystore: " + e.getMessage()); }
+                }); break;
                 case "remindCancel": ReminderReceiver.cancel(act, a.optString("rid")); reply(id, "cancelled"); break;
                 case "notify": need(id, new String[]{"notify"}, () -> {
                     ReminderReceiver.show(act, (int) (System.currentTimeMillis() % 100000), a.optString("title", "HUNTER"), a.optString("text"));
@@ -839,6 +849,37 @@ public class Bridge implements WebViewCompat.WebMessageListener {
         o.put("b64", Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP));
         o.put("w", bmp.getWidth()); o.put("h", bmp.getHeight());
         return o;
+    }
+
+    /* ---------------- Android Keystore: protects secrets HUNTER keeps on the phone (sync key) ---------------- */
+    private static final String KS_ALIAS = "hunter_secrets";
+    private javax.crypto.SecretKey ksKey() throws Exception {
+        java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (!ks.containsAlias(KS_ALIAS)) {
+            javax.crypto.KeyGenerator kg = javax.crypto.KeyGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            kg.init(new android.security.keystore.KeyGenParameterSpec.Builder(KS_ALIAS,
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT | android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256).build());
+            kg.generateKey();
+        }
+        return (javax.crypto.SecretKey) ks.getKey(KS_ALIAS, null);
+    }
+    /** wrap: base64 plain -> base64(iv|ciphertext); unwrap: the reverse. The key never leaves the Keystore. */
+    private String keyCrypt(boolean wrap, String data) throws Exception {
+        javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+        if (wrap) {
+            c.init(javax.crypto.Cipher.ENCRYPT_MODE, ksKey());
+            byte[] iv = c.getIV(), ct = c.doFinal(Base64.decode(data, Base64.NO_WRAP));
+            byte[] out = new byte[iv.length + ct.length];
+            System.arraycopy(iv, 0, out, 0, iv.length); System.arraycopy(ct, 0, out, iv.length, ct.length);
+            return Base64.encodeToString(out, Base64.NO_WRAP);
+        }
+        byte[] in = Base64.decode(data, Base64.NO_WRAP);
+        c.init(javax.crypto.Cipher.DECRYPT_MODE, ksKey(), new javax.crypto.spec.GCMParameterSpec(128, in, 0, 12));
+        return Base64.encodeToString(c.doFinal(in, 12, in.length - 12), Base64.NO_WRAP);
     }
 
     void destroy() {

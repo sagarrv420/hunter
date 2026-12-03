@@ -39,20 +39,29 @@ public class ReminderReceiver extends BroadcastReceiver {
         return PendingIntent.getBroadcast(c, rid.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    static void schedule(Context c, String rid, long at, String title, String text) {
-        if (rid == null || rid.isEmpty() || at <= System.currentTimeMillis()) return;
+    static void schedule(Context c, String rid, long at, String title, String text) { schedule(c, rid, at, title, text, false); }
+
+    /** Repeats every day at the same time when daily is true (expense reminder). Returns true if the alarm is exact. */
+    static boolean schedule(Context c, String rid, long at, String title, String text, boolean daily) {
+        if (rid == null || rid.isEmpty()) return false;
+        if (daily) while (at <= System.currentTimeMillis()) at += 86400000L;
+        if (at <= System.currentTimeMillis()) return false;
         try {
             JSONObject o = new JSONObject();
-            o.put("at", at); o.put("title", title); o.put("text", text);
+            o.put("at", at); o.put("title", title); o.put("text", text); o.put("daily", daily);
             c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(rid, o.toString()).apply();
         } catch (Exception ignored) { }
         AlarmManager am = c.getSystemService(AlarmManager.class);
         PendingIntent p = pi(c, rid, title, text);
+        boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
         try {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p);
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p);
         } catch (SecurityException e) {
+            exact = false;
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p);
         }
+        return exact;
     }
 
     static void cancel(Context c, String rid) {
@@ -67,7 +76,8 @@ public class ReminderReceiver extends BroadcastReceiver {
             try {
                 JSONObject o = new JSONObject(sp.getString(rid, "{}"));
                 long at = o.optLong("at");
-                if (at > System.currentTimeMillis()) schedule(c, rid, at, o.optString("title"), o.optString("text"));
+                boolean daily = o.optBoolean("daily", false);
+                if (daily || at > System.currentTimeMillis()) schedule(c, rid, at, o.optString("title"), o.optString("text"), daily);
                 else sp.edit().remove(rid).apply();
             } catch (Exception ignored) { }
         }
@@ -93,7 +103,13 @@ public class ReminderReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         String rid = i.getStringExtra("rid");
-        if (rid != null) c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(rid).apply();
+        if (rid != null) {
+            SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            JSONObject o = null;
+            try { o = new JSONObject(sp.getString(rid, "{}")); } catch (Exception ignored) { }
+            if (o != null && o.optBoolean("daily", false)) schedule(c, rid, o.optLong("at") + 86400000L, o.optString("title"), o.optString("text"), true);
+            else sp.edit().remove(rid).apply();
+        }
         show(c, rid == null ? 1 : rid.hashCode(), i.getStringExtra("title"), i.getStringExtra("text"));
     }
 }

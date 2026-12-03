@@ -424,12 +424,15 @@ async function makeBackup(){
   const pass = bkPass(false); if (!pass) return;
   bkSay("Locking your backup…", true);
   const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-  const plain = new TextEncoder().encode(JSON.stringify({ app: "HUNTER", made: Date.now(), data: collectData() }));
+  const data = collectData();
+  if (window.HunterExpenses) data["hunter.exp.db"] = JSON.stringify(await HunterExpenses.dump());   // expenses + receipts
+  const plain = new TextEncoder().encode(JSON.stringify({ app: "HUNTER", made: Date.now(), data }));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await bkKey(pass, salt, BK_ITER), plain));
   const file = JSON.stringify({ hunterBackup: 1, kdf: "PBKDF2-SHA256", iter: BK_ITER, salt: b64e(salt), iv: b64e(iv), data: b64e(ct) });
   const name = "hunter-backup-" + new Date().toISOString().slice(0, 10) + ".hunter";
   await downloadBlob(new Blob([file], { type: "application/octet-stream" }), name);
   $("#bkPass").value = "";
+  LS.set("hunter.lastBackup", Date.now());
   bkSay("✓ Backup saved as " + name + ". Keep the passphrase safe: without it the file can't be opened.", true);
 }
 async function restoreBackup(f){
@@ -449,7 +452,10 @@ async function restoreBackup(f){
   if (!data || typeof data !== "object") throw new Error("Backup is empty.");
   const keys = Object.keys(data).filter(k => k.startsWith("hunter.") && typeof data[k] === "string");
   if (!confirm("Restore " + keys.length + " items from this backup? It replaces the same items on this phone.")) { bkSay("Restore cancelled.", false); return; }
-  for (const k of keys) localStorage.setItem(k, data[k]);
+  for (const k of keys){
+    if (k === "hunter.exp.db"){ if (window.HunterExpenses) await HunterExpenses.load(JSON.parse(data[k])); continue; }
+    localStorage.setItem(k, data[k]);
+  }
   $("#bkPass").value = "";
   toast("Backup restored ✓"); setTimeout(() => location.reload(), 700);
 }
