@@ -229,6 +229,7 @@ function renderHome(){
       <button type="button" class="h2-mic" id="homeMic" aria-label="Speak">${svg('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>')}</button></form>
     <div class="section-title" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center">Quick actions <button class="chipb" id="editTiles">Edit</button></div>
     <div class="qgrid">${tiles.map(k => `<button class="qa" data-tile="${k}"><span class="ic">${svg(ICON[TILES[k][0]])}</span>${TILES[k][1]}</button>`).join("")}</div>
+    ${native ? appsSection() : ""}
     ${nudges.map(([i, t, b], k) => `<div class="h2-nudge"><span aria-hidden="true">${i}</span><span style="flex:1">${esc(t)}</span><button class="chipb" data-nudge="${k}">${esc(b)}</button></div>`).join("")}
     <div class="section-title">Your ${part}</div>
     <div class="card h2-day">
@@ -262,11 +263,92 @@ function renderHome(){
   const dm = $h("#dayMoney"); if (dm) dm.onclick = () => HunterExpenses.open("home");
   const as = $h("#allSpends"); if (as) as.onclick = () => HunterExpenses.open("ledger");
   $h("#editTiles").onclick = () => editTiles(native);
+  if (native) bindApps(H);
   const ub = $h("#updBanner"); if (ub) ub.onclick = () => { const u = window.hunterUpdate;
     if (u.error){ u.error = ""; window.hunterCheckUpdate && window.hunterCheckUpdate(false); return; }
     if (u.ready) window.hunterInstallUpdate(); else toast("Still downloading…"); };
   if (native && !homeBattery) hp("battery").then(b => { homeBattery = b; if (document.getElementById("homeView").classList.contains("active")) renderHome(); }).catch(() => {});
 }
+/* ---------- Your apps: open your phone's apps in one tap, with their real icons ---------- */
+const MAX_APPS = 12;
+let appEdit = false, iconsFresh = false;
+const ICONS = LS.get("hunter.appIcons", {});
+const saveIcons = () => { const keep = {}; (S.myApps || []).forEach(a => { if (ICONS[a.pkg]) keep[a.pkg] = ICONS[a.pkg]; }); LS.set("hunter.appIcons", keep); };
+const iconHtml = a => ICONS[a.pkg] ? `<img src="${ICONS[a.pkg]}" alt="" data-icon="${esc(a.pkg)}">` : `<span class="ph" data-icon="${esc(a.pkg)}">${esc((a.label || "?").trim().charAt(0).toUpperCase())}</span>`;
+async function loadIcon(pkg, force){
+  if (ICONS[pkg] && !force) return ICONS[pkg];
+  try { const u = await hp("appIcon", { pkg, size: 96 }); if (/^data:image\/png;base64,/.test(u)){ ICONS[pkg] = u; return u; } } catch (e) {}
+  return null;
+}
+function paintIcon(root, pkg){
+  root.querySelectorAll(`[data-icon="${CSS.escape(pkg)}"]`).forEach(el => {
+    if (!ICONS[pkg]) return;
+    if (el.tagName === "IMG"){ el.src = ICONS[pkg]; return; }
+    const img = document.createElement("img"); img.src = ICONS[pkg]; img.alt = ""; img.dataset.icon = pkg; el.replaceWith(img);
+  });
+}
+function appsSection(){
+  const list = S.myApps || [];
+  return `<div class="section-title" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center">Your apps ${list.length ? `<button class="chipb" id="appEdit">${appEdit ? "Done" : "Edit"}</button>` : ""}</div>
+    <div class="apgrid">${list.map((a, i) => `<button class="ap" data-app="${i}" aria-label="${appEdit ? "Remove or move " : "Open "}${esc(a.label)}">${iconHtml(a)}<span class="nm">${esc(a.label)}</span>
+      ${appEdit ? `<span class="x" data-rm="${i}" aria-hidden="true">✕</span><span class="mv"><b data-mv="${i}:-1" aria-hidden="true">‹</b><b data-mv="${i}:1" aria-hidden="true">›</b></span>` : ""}</button>`).join("")}
+      ${list.length < MAX_APPS && !appEdit ? `<button class="ap add" id="appAdd" aria-label="Add apps"><span class="ph">+</span><span class="nm">Add app</span></button>` : ""}</div>`;
+}
+function bindApps(H){
+  const list = S.myApps || [];
+  const ed = H.querySelector("#appEdit"); if (ed) ed.onclick = () => { appEdit = !appEdit; renderHome(); };
+  const add = H.querySelector("#appAdd"); if (add) add.onclick = pickApps;
+  H.querySelectorAll("[data-app]").forEach(b => {
+    let t = null, long = false;
+    b.onpointerdown = () => { long = false; t = setTimeout(() => { long = true; if (!appEdit){ appEdit = true; renderHome(); } }, 550); };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(t);
+    b.oncontextmenu = ev => ev.preventDefault();
+    b.onclick = ev => {
+      if (long) return;
+      const rm = ev.target.closest("[data-rm]"), mv = ev.target.closest("[data-mv]");
+      if (rm){ S.myApps.splice(+rm.dataset.rm, 1); saveS(); saveIcons(); if (!S.myApps.length) appEdit = false; renderHome(); return; }
+      if (mv){ const [i, d] = mv.dataset.mv.split(":").map(Number), j = i + d; if (j < 0 || j >= S.myApps.length) return;
+        [S.myApps[i], S.myApps[j]] = [S.myApps[j], S.myApps[i]]; saveS(); renderHome(); return; }
+      if (appEdit) return;
+      const a = list[+b.dataset.app];
+      hp("launch", { pkg: a.pkg }).catch(e => toast(e.message === "app_not_found" ? a.label + " isn't installed any more. Long-press to remove it." : "Couldn't open " + a.label));
+    };
+  });
+  /* fetch missing icons; refresh all once per session so updated app icons show up */
+  (async () => {
+    let changed = false;
+    for (const a of list){ const had = ICONS[a.pkg]; const u = await loadIcon(a.pkg, !iconsFresh); if (u && u !== had){ changed = true; paintIcon(H, a.pkg); } }
+    iconsFresh = true; if (changed) saveIcons();
+  })();
+}
+async function pickApps(){
+  const d = document.createElement("div"); d.className = "xp-sheet"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Add apps");
+  d.innerHTML = `<div><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Add apps</h3><button class="chipb" data-x aria-label="Close">✕</button></div><div class="sub" style="margin-top:10px">Loading your apps…</div></div>`;
+  d.onclick = ev => { if (ev.target === d) d.remove(); }; d.querySelector("[data-x]").onclick = () => d.remove();
+  document.body.appendChild(d);
+  let all; try { all = await hp("apps"); } catch (e) { d.querySelector(".sub").textContent = "Couldn't read your apps: " + e.message; return; }
+  let pick = (S.myApps || []).map(a => a.pkg);
+  d.firstElementChild.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Add apps</h3><span class="sub" id="apN"></span></div>
+    <input id="apQ" placeholder="Search apps" autocomplete="off" style="margin-top:10px">
+    <div class="ap-list" id="apL">${all.map(a => `<button class="ap-row" data-p="${esc(a.pkg)}">${iconHtml(a)}<span>${esc(a.label)}</span><span class="ck" aria-hidden="true"></span></button>`).join("")}</div>
+    <div class="inline" style="margin-top:12px"><button class="btn primary" data-save>Done</button><button class="btn" data-x>Cancel</button></div>`;
+  const L = d.querySelector("#apL"), N = d.querySelector("#apN");
+  const mark = () => { N.textContent = pick.length + " of " + MAX_APPS + " chosen";
+    L.querySelectorAll("[data-p]").forEach(b => { const on = pick.includes(b.dataset.p), c = b.querySelector(".ck"); c.classList.toggle("on", on); c.textContent = on ? "✓" : ""; b.setAttribute("aria-pressed", on); }); };
+  mark();
+  d.querySelector("#apQ").oninput = ev => { const q = ev.target.value.trim().toLowerCase(); L.querySelectorAll("[data-p]").forEach(b => b.style.display = !q || b.textContent.toLowerCase().includes(q) ? "" : "none"); };
+  L.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { const p = b.dataset.p;
+    if (pick.includes(p)) pick = pick.filter(x => x !== p); else { if (pick.length >= MAX_APPS) return toast(MAX_APPS + " chosen. Untick one first."); pick.push(p); } mark(); });
+  d.querySelectorAll("[data-x]").forEach(b => b.onclick = () => d.remove());
+  d.querySelector("[data-save]").onclick = () => {
+    const byPkg = Object.fromEntries(all.map(a => [a.pkg, a]));
+    S.myApps = pick.filter(p => byPkg[p]).map(p => ({ pkg: p, label: byPkg[p].label })); saveS(); saveIcons();
+    d.remove(); appEdit = false; renderHome(); toast(S.myApps.length ? "Your apps saved" : "Apps cleared");
+  };
+  /* real icons fill in as they load */
+  for (const a of all){ if (!d.isConnected) break; if (!ICONS[a.pkg] && await loadIcon(a.pkg)) paintIcon(L, a.pkg); }
+}
+
 function editTiles(native){
   const keys = Object.keys(TILES).filter(k => native || !TILES[k][3]);
   let pick = myTiles(native).slice();

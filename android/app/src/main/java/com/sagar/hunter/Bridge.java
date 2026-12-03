@@ -352,6 +352,17 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                 case "location": need(id, new String[]{"location"}, () -> location(id)); break;
                 case "apps": bg.execute(() -> reply(id, apps())); break;
                 case "openApp": bg.execute(() -> openApp(id, a.optString("name"))); break;
+                case "apps": bg.execute(() -> { try { reply(id, apps()); } catch (Exception e) { fail(id, e.getMessage()); } }); break;
+                case "appIcon": bg.execute(() -> { try { reply(id, appIcon(a.optString("pkg"), Math.min(192, Math.max(48, a.optInt("size", 96))))); } catch (Exception e) { fail(id, e.getMessage()); } }); break;
+                case "launch": bg.execute(() -> {
+                    try {
+                        String pkg = a.optString("pkg");
+                        if (!PKG.matcher(pkg).matches()) { fail(id, "bad_pkg"); return; }
+                        final Intent li = act.getPackageManager().getLaunchIntentForPackage(pkg);
+                        if (li == null) { fail(id, "app_not_found"); return; }
+                        main.post(() -> { try { act.startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); reply(id, "opened"); } catch (Exception e) { fail(id, e.getMessage()); } });
+                    } catch (Exception e) { fail(id, e.getMessage()); }
+                }); break;
                 case "openUrl": main.post(() -> {
                     try {
                         Uri u = Uri.parse(a.optString("url"));
@@ -642,6 +653,42 @@ public class Bridge implements WebViewCompat.WebMessageListener {
             } catch (Exception ignored) { }
         }
         return out;
+    }
+
+    private static final java.util.regex.Pattern PKG = java.util.regex.Pattern.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$");
+
+    /** Apps that appear in the phone's app drawer: name + package only. */
+    private org.json.JSONArray apps() throws Exception {
+        PackageManager pm = act.getPackageManager();
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        java.util.TreeMap<String, String> seen = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        java.util.HashSet<String> pkgs = new java.util.HashSet<>();
+        for (ResolveInfo r : pm.queryIntentActivities(i, 0)) {
+            String pkg = r.activityInfo.packageName;
+            if (pkg.equals(act.getPackageName()) || !pkgs.add(pkg)) continue;
+            String label = r.loadLabel(pm).toString();
+            String key = label + "\u0000" + pkg;
+            seen.put(key, pkg);
+        }
+        org.json.JSONArray out = new org.json.JSONArray();
+        for (java.util.Map.Entry<String, String> e : seen.entrySet()) {
+            JSONObject o = new JSONObject();
+            o.put("pkg", e.getValue()); o.put("label", e.getKey().substring(0, e.getKey().indexOf('\u0000')));
+            out.put(o);
+        }
+        return out;
+    }
+
+    /** The app's own launcher icon, as a small PNG. */
+    private String appIcon(String pkg, int size) throws Exception {
+        if (!PKG.matcher(pkg).matches()) throw new Exception("bad_pkg");
+        android.graphics.drawable.Drawable d = act.getPackageManager().getApplicationIcon(pkg);
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(b);
+        d.setBounds(0, 0, size, size); d.draw(c);
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bo); b.recycle();
+        return "data:image/png;base64," + Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
     }
 
     private void openApp(String id, String name) {
