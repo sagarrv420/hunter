@@ -350,7 +350,6 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                 }); break;
                 case "battery": reply(id, battery()); break;
                 case "location": need(id, new String[]{"location"}, () -> location(id)); break;
-                case "apps": bg.execute(() -> reply(id, apps())); break;
                 case "openApp": bg.execute(() -> openApp(id, a.optString("name"))); break;
                 case "apps": bg.execute(() -> { try { reply(id, apps()); } catch (Exception e) { fail(id, e.getMessage()); } }); break;
                 case "appIcon": bg.execute(() -> { try { reply(id, appIcon(a.optString("pkg"), Math.min(192, Math.max(48, a.optInt("size", 96))))); } catch (Exception e) { fail(id, e.getMessage()); } }); break;
@@ -638,21 +637,6 @@ public class Bridge implements WebViewCompat.WebMessageListener {
             } catch (Exception ignored) { }
             reply(id, o);
         } catch (Exception e) { fail(id, e.getMessage()); }
-    }
-
-    private JSONArray apps() {
-        JSONArray out = new JSONArray();
-        PackageManager pm = act.getPackageManager();
-        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        for (ResolveInfo r : pm.queryIntentActivities(i, 0)) {
-            try {
-                JSONObject o = new JSONObject();
-                o.put("label", r.loadLabel(pm).toString());
-                o.put("pkg", r.activityInfo.packageName);
-                out.put(o);
-            } catch (Exception ignored) { }
-        }
-        return out;
     }
 
     private static final java.util.regex.Pattern PKG = java.util.regex.Pattern.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$");
