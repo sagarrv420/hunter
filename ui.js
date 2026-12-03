@@ -170,6 +170,8 @@ function renderHome(){
         ${homeBattery ? `<span><i class="dot ${homeBattery.percent > 20 ? "ok" : "warn"}"></i>${homeBattery.percent}%${homeBattery.charging ? " charging" : ""}</span>` : ""}
       </div>
     </div>
+    ${window.hunterUpdate ? `<button class="card" id="updBanner" style="width:100%;text-align:left;color:var(--text);border-color:var(--brand);display:flex;gap:12px;align-items:center;margin-bottom:12px">
+      <span style="font-size:22px" aria-hidden="true">⬆️</span><span style="flex:1"><b>Update ready: build ${window.hunterUpdate.build}</b><br><span class="sub">You have build ${window.hunterUpdate.mine}. Tap to download, then install it over this app. Your data stays.</span></span></button>` : ""}
     <div class="qgrid">${actions.map(([ic, l], i) => `<button class="qa" data-qa="${i}"><span class="ic">${svg(ICON[ic])}</span>${l}</button>`).join("")}</div>
     <div class="section-title">Up next</div>
     <div class="card upnext">${due.length ? due.map(t => `<div class="it"><span class="when">${t.due ? fmt(t.due) : "Anytime"}</span><span>${esc(t.text)}</span></div>`).join("")
@@ -178,6 +180,7 @@ function renderHome(){
   document.getElementById("homeScope").onclick = () => document.getElementById("fab").click();
   H.querySelectorAll("[data-qa]").forEach(b => b.onclick = () => actions[+b.dataset.qa][2]());
   const lr = document.getElementById("lastReply"); if (lr) lr.onclick = () => navBtn("chatView").click();
+  const ub = document.getElementById("updBanner"); if (ub) ub.onclick = () => hp("openUrl", { url: window.hunterUpdate.url }).catch(e => toast(e.message));
   if (native && !homeBattery) hp("battery").then(b => { homeBattery = b; if (document.getElementById("homeView").classList.contains("active")) renderHome(); }).catch(() => {});
 }
 navBtn("homeView").addEventListener("click", () => { homeBattery = null; renderHome(); });

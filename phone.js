@@ -198,6 +198,38 @@ document.getElementById("msgs").addEventListener("click", e => {
   if (b.dataset.pa === "file" && /^content:\/\//.test(v)) hp("openFile", { uri: v, mime: b.dataset.m || "*/*" });
 });
 
+/* ---------- update check: is a newer build of THIS app (main or Test) on GitHub? ---------- */
+const UPD = { repo: "sagarrv420/hunter", key: "hunter.update" };
+window.hunterUpdate = null;
+async function checkUpdate(manual){
+  if (!NATIVE) return null;
+  const st = await hp("status"), test = String(st.pkg || "").endsWith(".test");
+  const tag = test ? "android-test" : "android-latest", mine = +st.versionCode || 0;
+  const cache = LS.get(UPD.key, {});
+  let rel = cache.tag === tag && Date.now() - (cache.at || 0) < 6 * 3600000 && !manual ? cache.rel : null;
+  if (!rel){
+    const r = await fetch(`https://api.github.com/repos/${UPD.repo}/releases/tags/${tag}`, { headers: { Accept: "application/vnd.github+json" }, credentials: "omit" });
+    if (!r.ok) throw new Error("GitHub said " + r.status);
+    const j = await r.json(), asset = (j.assets || []).find(a => /\.apk$/.test(a.name));
+    rel = { build: +((j.name || "").match(/build (\d+)/) || [])[1] || 0, url: asset ? asset.browser_download_url : "", sha: (j.body || "").match(/[0-9a-f]{40}/)?.[0] || "" };
+    LS.set(UPD.key, { tag, at: Date.now(), rel });
+  }
+  const ok = /^https:\/\/github\.com\/sagarrv420\/hunter\/releases\/download\/[\w.-]+\/[\w.-]+\.apk$/.test(rel.url);
+  window.hunterUpdate = rel.build > mine && ok ? { build: rel.build, mine, url: rel.url, test } : null;
+  if (manual) toast(window.hunterUpdate ? `Build ${rel.build} is ready (you have ${mine})` : `You're up to date (build ${mine})`);
+  if (typeof renderHome === "function" && document.getElementById("homeView").classList.contains("active")) renderHome();
+  return { mine, latest: rel.build, test };
+}
+window.hunterCheckUpdate = checkUpdate;
+(function verUi(){
+  const info = document.getElementById("verInfo"), btn = document.getElementById("verCheck"); if (!info || !btn) return;
+  if (!NATIVE){ info.textContent = "You're using the web version: it always runs the latest pages. Android app updates are at github.com/sagarrv420/hunter/releases."; btn.hidden = true; return; }
+  hp("status").then(st => { info.textContent = (String(st.pkg).endsWith(".test") ? "HUNTER Test" : "HUNTER") + " · build " + st.versionCode + " (" + st.versionName + ")"; }).catch(() => {});
+  btn.onclick = async () => { btn.disabled = true; try { await checkUpdate(true); if (window.hunterUpdate) hp("openUrl", { url: window.hunterUpdate.url }); } catch (e) { toast("Couldn't check: " + e.message); } btn.disabled = false; };
+})();
+if (NATIVE) setTimeout(() => checkUpdate(false).catch(() => {}), 2500);
+document.addEventListener("visibilitychange", () => { if (NATIVE && document.visibilityState === "visible") checkUpdate(false).catch(() => {}); });
+
 /* privacy: phone results are deleted from this phone automatically (OTPs after 15 minutes, everything else after 24 hours) */
 function purgePrivate(){
   const now = Date.now(), before = chat.length;

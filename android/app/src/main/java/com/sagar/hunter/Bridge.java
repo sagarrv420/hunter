@@ -422,6 +422,10 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                 s.put(g, has(permsFor(g)));
             s.put("notifAccess", NotifListener.enabled(act));
             s.put("sdk", Build.VERSION.SDK_INT);
+            s.put("pkg", act.getPackageName());
+            android.content.pm.PackageInfo pi = act.getPackageManager().getPackageInfo(act.getPackageName(), 0);
+            s.put("versionCode", Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+            s.put("versionName", pi.versionName);
         } catch (Exception ignored) { }
         return s;
     }
