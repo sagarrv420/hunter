@@ -234,13 +234,9 @@ function renderHome(){
     <div class="section-title">Your ${part}</div>
     <div class="card h2-day">
       ${x ? `<button class="h2-money" id="dayMoney" aria-label="Open Expenses">
-          <span class="h2-fig"><span class="k">Today</span><b>${x.inr(x.today)}</b></span>
-          <span class="h2-fig"><span class="k">This week</span><b>${x.inrShort(x.week)}</b></span>
-          ${x.budget ? `<span class="h2-fig h2-ring">${ring(x.budget.pct)}<span class="k">${x.budget.left >= 0 ? x.inrShort(x.budget.left) + " left" : x.inrShort(-x.budget.left) + " over"}</span></span>`
-                     : `<span class="h2-fig"><span class="k">This month</span><b>${x.inrShort(x.month)}</b></span>`}
-        </button>
-        <div class="h2-bars" role="img" aria-label="Spending over the last 7 days">${x.week7.map(d => `<span title="${esc(d.full)}: ${x.inr(d.amount)}"><i style="height:${Math.max(3, d.amount / max7 * 100)}%" class="${d.today ? "t" : ""}"></i><small>${d.label}</small></span>`).join("")}</div>
-        <div class="sub" style="margin-top:-4px">Last 7 days ${x.inr(x.week7.reduce((a, d) => a + d.amount, 0))} · about ${x.inr(Math.round(x.week7.reduce((a, d) => a + d.amount, 0) / 700) * 100)} a day</div>` : ""}
+          <span class="h2-fig"><span class="k">This month</span><b>${x.inr(x.month)}</b></span>
+          ${x.budget ? `<span class="h2-fig h2-ring">${ring(x.budget.pct)}<span class="k">${x.budget.left >= 0 ? x.inrShort(x.budget.left) + " left" : x.inrShort(-x.budget.left) + " over"}</span></span>` : ""}
+        </button>` : ""}
       <div class="h2-tasks">
         <div class="h2-sub">${todayN ? `${todayN} task${todayN > 1 ? "s" : ""} due today` : open.length ? "Coming up" : "No tasks"}</div>
         ${open.slice(0, 3).map(t => `<label class="h2-task"><input type="checkbox" data-hdone="${esc(t.id)}"><span>${esc(t.text)}</span>${t.due ? `<span class="when">${fmt(t.due)}</span>` : ""}</label>`).join("")
@@ -249,8 +245,8 @@ function renderHome(){
       </div>
       ${x && x.bills.length ? `<div class="h2-tasks">${x.bills.map(b => `<div class="h2-bill"><span aria-hidden="true">🔁</span><span style="flex:1">${esc(b.description)} · due ${b.today ? "today" : "tomorrow"}</span><b>${x.inr(b.amount)}</b></div>`).join("")}</div>` : ""}
     </div>
-    ${x && x.recent.length ? `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center">Recent spends <button class="chipb" id="allSpends">All</button></div>
-      <div class="card">${x.recent.map(r => `<button class="h2-rec" data-rec="${esc(r.id)}"><span aria-hidden="true">${r.icon}</span><span style="flex:1">${esc(r.description)}<br><small>${x.fmtDay(r.at)} ${x.fmtTime(r.at)}</small></span><b>${x.inr(r.amount)}</b></button>`).join("")}</div>` : ""}`;
+    ${x && x.monthRecent.length ? `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center">This month's spends <button class="chipb" id="allSpends">All ${x.monthCount}</button></div>
+      <div class="card">${x.monthRecent.map(r => `<button class="h2-rec" data-rec="${esc(r.id)}"><span aria-hidden="true">${r.icon}</span><span style="flex:1">${esc(r.description)}<br><small>${x.fmtDay(r.at)} ${x.fmtTime(r.at)}</small></span><b>${x.inr(r.amount)}</b></button>`).join("")}</div>` : ""}`;
   const $h = s => H.querySelector(s);
   $h("#homeScope").onclick = $h("#homeMic").onclick = () => document.getElementById("fab").click();
   $h("#homeAsk").onsubmit = ev => { ev.preventDefault(); const t = $h("#homeAskIn").value.trim(); if (t) runCmd(t); };
