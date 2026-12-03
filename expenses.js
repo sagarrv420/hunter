@@ -287,7 +287,7 @@ const LEDGER_CAT = { Food: "food", Groceries: "groceries", Shopping: "shopping",
 function suggestions(){
   const L = (window.HunterLedger && HunterLedger.list()) || [], dismissed = META.suggestDismissed || {};
   const used = new Set(EXP.map(e => e.source_ref).filter(Boolean)), since = startOfMonth(Date.now());   // this month only
-  const cand = L.filter(t => t.type === "debit" && t.date >= since && !(t.ids || [t.id]).some(id => dismissed[id] || used.has(id)) && t.amount > 0);
+  const cand = L.filter(t => t.type === "debit" && !t.cur && t.date >= since && !(t.ids || [t.id]).some(id => dismissed[id] || used.has(id)) && t.amount > 0);
   /* skip payments you already logged another way (typed, voice, receipt): each logged expense covers one bank payment, the closest in time */
   const allIds = new Set(L.flatMap(t => t.ids || [t.id]));
   const pool = live().filter(e => !(e.source_ref && allIds.has(e.source_ref)) && e.transaction_datetime >= since - DAY);

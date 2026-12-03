@@ -355,11 +355,11 @@ function paint(){
   const [a, b] = periodRange(), nowK = monthKey(Date.now()), curK = view.mk || nowK, oldestK = shiftMonth(nowK, -(MONTHS - 1));
   let inP = LEDGER.filter(t => t.date >= a && t.date < b);
   const out = inP.filter(t => t.type === "debit"), inn = inP.filter(t => t.type === "credit"), bills = inP.filter(t => t.type === "transfer"), selfs = inP.filter(t => t.type === "self");
-  const inSrc = Object.entries(inn.reduce((o, t) => (o[t.cat] = (o[t.cat] || 0) + t.amount, o), {})).sort((x, y) => y[1] - x[1]);
-  const sum = l => l.reduce((s, t) => s + t.amount, 0);
+  const inSrc = Object.entries(inn.filter(t => !t.cur).reduce((o, t) => (o[t.cat] = (o[t.cat] || 0) + t.amount, o), {})).sort((x, y) => y[1] - x[1]);
+  const sum = l => l.reduce((s, t) => s + (t.cur ? 0 : t.amount), 0);   // foreign-currency spends are shown, not added to ₹ totals
   const tOut = sum(out), tIn = sum(inn), tBills = sum(bills);
   // groupings (spend only)
-  const group = f => Object.entries(out.reduce((o, t) => (o[f(t)] = (o[f(t)] || 0) + t.amount, o), {})).sort((x, y) => y[1] - x[1]);
+  const group = f => Object.entries(out.filter(t => !t.cur).reduce((o, t) => (o[f(t)] = (o[f(t)] || 0) + t.amount, o), {})).sort((x, y) => y[1] - x[1]);
   let plats = group(t => t.platform); if (plats.length > 9){ const rest = plats.slice(8).reduce((s, x) => s + x[1], 0); plats = plats.slice(0, 8).concat([["Others", rest]]); }
   const cats = group(t => t.cat), srcs = group(t => t.bank + (t.acct ? " ··" + t.acct : ""));
   // ledger list
@@ -374,7 +374,7 @@ function paint(){
     const head = day !== lastDay ? `<div class="lg-day">${day}</div>` : ""; lastDay = day;
     const sign = t.type === "credit" ? "+" : t.type === "transfer" || t.type === "self" ? "" : "−";
     const sw = t.type === "credit" ? "var(--in)" : t.type === "transfer" ? "var(--muted)" : "var(--out)";
-    return head + `<div class="lg-tx"><b>${esc(t.platform !== "Other" && t.platform !== t.merchant && t.type !== "transfer" ? t.platform + " · " + t.merchant : t.merchant)}</b><span class="v"><i class="sw" style="background:${sw}"></i>${sign}${inr(t.amount)}</span>
+    return head + `<div class="lg-tx"><b>${esc(t.platform !== "Other" && t.platform !== t.merchant && t.type !== "transfer" ? t.platform + " · " + t.merchant : t.merchant)}</b><span class="v"><i class="sw" style="background:${sw}"></i>${sign}${t.cur ? esc(t.cur) + " " + t.amount.toLocaleString("en-IN") : inr(t.amount)}</span>
       <span class="s">${t.check ? `<button class="lg-tag" data-fix="${esc(t.id)}" style="border:1px solid var(--bad);color:var(--bad);background:none">CRED: check</button>` : ""}<span class="lg-tag">${esc(t.cat)}</span>${t.from ? `<span>from ${esc(t.from)}</span>` : ""}<span>${esc(t.bank)}${t.acct ? " ··" + esc(t.acct) : ""}</span><span>${new Date(t.date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span><span>via ${esc((t.seen || [t.src]).filter((v, i, x) => x.indexOf(v) === i).join(" + "))}</span></span></div>`;
   }).join("");
   const filtersOn = view.platform || view.cat || view.q || view.filter !== "all";
@@ -478,7 +478,7 @@ renderTools = function(){
     const g = document.querySelector("#toolsView .tgrid");
     if (g){
       const m = monthKey(Date.now());
-      const out = LEDGER.filter(t => t.type === "debit" && monthKey(t.date) === m).reduce((a, t) => a + t.amount, 0);
+      const out = LEDGER.filter(t => t.type === "debit" && !t.cur && monthKey(t.date) === m).reduce((a, t) => a + t.amount, 0);
       g.insertAdjacentHTML("beforeend", `<button class="tile" data-go="spend"><i>💸</i><b>Spends</b><span>${LEDGER.length ? "₹" + Math.round(out).toLocaleString("en-IN") + " out this month" : "Money in & out, by platform"}</span></button>`);
       g.querySelector('[data-go="spend"]').onclick = () => openPanel("spend");
     }
