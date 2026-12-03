@@ -146,6 +146,23 @@ function goChat(cmd){
   if (cmd){ const i = document.getElementById("input"); i.value = cmd; i.focus(); }
 }
 async function runCmd(cmd){ navBtn("chatView").click(); if (!(window.hunterIntercept && await window.hunterIntercept(cmd))) ask(cmd); }
+/* "Your day": tasks due today, yesterday's spend, budget left, bills due (from Expenses) */
+function dayCard(due){
+  const x = window.HunterExpenses && HunterExpenses.daySummary && HunterExpenses.daySummary();
+  if (!x) return "";
+  const end = new Date(); end.setHours(23, 59, 59, 999);
+  const todayTasks = tasks.filter(t => !t.done && t.due && t.due <= end.getTime()).length;
+  const h = new Date().getHours(), title = h < 12 ? "Your morning" : h < 17 ? "Your day" : "Your evening";
+  const rows = [
+    ["✅", todayTasks ? `${todayTasks} task${todayTasks > 1 ? "s" : ""} due today` : "No tasks due today"],
+    ["💸", `Yesterday ${x.inr(x.yesterday)} · today so far ${x.inr(x.today)}`],
+    x.budget ? ["🎯", x.budget.left >= 0 ? `${x.inr(x.budget.left)} left in this month's budget (${Math.round(x.budget.pct * 100)}% used)` : `${x.inr(-x.budget.left)} over this month's budget`]
+             : ["📅", `${x.inr(x.month)} spent this month`],
+    ...x.bills.map(b => ["🔁", `${esc(b.description)} ${x.inr(b.amount)} due ${b.today ? "today" : "tomorrow"}`])
+  ];
+  return `<div class="section-title">${title}</div><button class="card" id="dayCard" style="width:100%;text-align:left;color:var(--text);display:flex;flex-direction:column;gap:7px">
+    ${rows.map(([i, t]) => `<span style="display:flex;gap:10px;align-items:center"><span aria-hidden="true">${i}</span><span>${t}</span></span>`).join("")}</button>`;
+}
 function renderHome(){
   const H = document.getElementById("homeView");
   const brain = S.mode === "auto" ? "Auto" : PROV[S.mode].name;
@@ -173,6 +190,7 @@ function renderHome(){
     ${window.hunterUpdate ? `<button class="card" id="updBanner" style="width:100%;text-align:left;color:var(--text);border-color:var(--brand);display:flex;gap:12px;align-items:center;margin-bottom:12px">
       <span style="font-size:22px" aria-hidden="true">⬆️</span><span style="flex:1"><b>Update ready: build ${window.hunterUpdate.build}</b><br><span class="sub">You have build ${window.hunterUpdate.mine}. Tap to download, then install it over this app. Your data stays.</span></span></button>` : ""}
     <div class="qgrid">${actions.map(([ic, l], i) => `<button class="qa" data-qa="${i}"><span class="ic">${svg(ICON[ic])}</span>${l}</button>`).join("")}</div>
+    ${dayCard(due)}
     <div class="section-title">Up next</div>
     <div class="card upnext">${due.length ? due.map(t => `<div class="it"><span class="when">${t.due ? fmt(t.due) : "Anytime"}</span><span>${esc(t.text)}</span></div>`).join("")
       : '<div class="sub">Nothing scheduled. Tap the mic and say "remind me to…"</div>'}</div>
@@ -180,6 +198,7 @@ function renderHome(){
   document.getElementById("homeScope").onclick = () => document.getElementById("fab").click();
   H.querySelectorAll("[data-qa]").forEach(b => b.onclick = () => actions[+b.dataset.qa][2]());
   const lr = document.getElementById("lastReply"); if (lr) lr.onclick = () => navBtn("chatView").click();
+  const dc = document.getElementById("dayCard"); if (dc) dc.onclick = () => HunterExpenses.open("home");
   const ub = document.getElementById("updBanner"); if (ub) ub.onclick = () => hp("openUrl", { url: window.hunterUpdate.url }).catch(e => toast(e.message));
   if (native && !homeBattery) hp("battery").then(b => { homeBattery = b; if (document.getElementById("homeView").classList.contains("active")) renderHome(); }).catch(() => {});
 }

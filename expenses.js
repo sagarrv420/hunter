@@ -88,6 +88,7 @@ async function boot(){
   ready = true; readyWaiters.splice(0).forEach(r => r());
   await runRecurring();
   if (currentPanel === "home" && document.querySelector("#toolsView .tgrid")) renderTools();
+  if (typeof renderHome === "function" && document.getElementById("homeView").classList.contains("active")) renderHome();
 }
 
 /* ======================= records ======================= */
@@ -845,9 +846,21 @@ async function load(d){
   for (const m of d.meta || []) await put("meta", m);
 }
 
+/* ======================= day summary (Home "Your day" card) ======================= */
+function daySummary(){
+  if (!ready) return null;
+  const now = Date.now(), d0 = startOfDay(now), m0 = startOfMonth(now);
+  const overall = budgetStatus(m0).find(s => !s.b.category_id);
+  const bills = RULES.filter(r => !r.is_deleted && r.status === "active").map(r => ({ r, at: nextDue(r) }))
+    .filter(x => x.at < d0 + 2 * DAY).sort((a, b) => a.at - b.at)
+    .map(x => ({ description: x.r.description, amount: x.r.amount, at: x.at, today: x.at < d0 + DAY }));
+  return { today: sum(inRange(d0, d0 + DAY)), yesterday: sum(inRange(d0 - DAY, d0)), month: sum(inRange(m0, addMonths(m0, 1))),
+    budget: overall ? { left: overall.left, limit: overall.b.amount_limit, pct: overall.pct } : null, bills, inr };
+}
+
 /* ======================= wiring ======================= */
 window.HunterExpenses = {
-  dump, load, whenReady,
+  dump, load, whenReady, daySummary, open: tab => { document.querySelector('nav button[data-v="toolsView"]').click(); view.tab = tab || "home"; openPanel("expenses"); },
   _internal: { get EXP(){ return EXP; }, get RULES(){ return RULES; }, get BUDGETS(){ return BUDGETS; }, get META(){ return META; },
     put, getAll, getOne, setMeta, runRecurring, parseExpense, learned, saveExpense, deleteExpense, detectRecurring, totalsNow, budgetStatus, inRange, sum, catOf,
     reload: async () => { EXP = await getAll("expenses"); RULES = await getAll("rules"); BUDGETS = await getAll("budgets"); }, render: () => currentPanel === "expenses" && render() }
