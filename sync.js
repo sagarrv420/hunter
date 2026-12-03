@@ -147,7 +147,8 @@ function panel(){
     <input id="syPass2" type="password" autocomplete="new-password" placeholder="Type the passphrase again" style="width:100%;box-sizing:border-box;margin-top:6px;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit">
     <div class="inline" style="margin-top:8px"><button class="btn primary" data-syon>Connect & sync</button></div><div class="sub" id="syRes" role="alert"></div>`;
   const conf = (X().META.syncConflicts || []).slice().reverse();
-  return `<div class="sub">Connected to <b>${esc2(cfg.a)}</b> · ${state.busy ? "syncing…" : state.error ? '<span style="color:var(--bad)">' + esc2(state.error) + "</span>" : state.last ? "last sync " + new Date(state.last).toLocaleString() : "not synced yet"}</div>
+  return `<div class="sub" style="margin-bottom:6px">✓ Sync is automatic: every change, when you open HUNTER and when you're back online. Your encrypted backup file also carries this setup, so after a reinstall or on a new phone just restore the backup.</div>
+    <div class="sub">Connected to <b>${esc2(cfg.a)}</b> · ${state.busy ? "syncing…" : state.error ? '<span style="color:var(--bad)">' + esc2(state.error) + "</span>" : state.last ? "last sync " + new Date(state.last).toLocaleString() : "not synced yet"}</div>
     <div class="sub">Key protected by ${cfg.kw.startsWith("ks:") ? "Android Keystore" : "this browser only (no Keystore here)"}.</div>
     <div class="inline" style="margin-top:8px"><button class="btn primary" data-xsync>Sync now</button><button class="btn" data-syoff>Disconnect this phone</button><button class="btn danger" data-sywipe>Delete Drive copy</button></div>
     ${conf.length ? `<div class="xp-h">Conflict log <small>${conf.length}</small></div><div class="sub">When the same expense was changed on two phones, the newest edit was kept. The other version is saved here.</div>
@@ -189,7 +190,21 @@ function bindPanel(box){
   });
 }
 
-window.HunterSync = { state: () => ({ configured: !!(cfg && cfg.kw), error: state.error, last: state.last, busy: state.busy }), now, soon, panel, bindPanel };
+/* ---------- carry sync settings inside the encrypted backup, so a reinstall / new phone syncs without asking again ---------- */
+async function portable(){
+  if (!cfg || !cfg.kw) return null;
+  const raw = cfg.kw.startsWith("ks:") ? await hp("keyUnwrap", { data: cfg.kw.slice(3) }) : cfg.kw.slice(4);
+  return { u: cfg.u, k: cfg.k, a: cfg.a, raw };
+}
+async function adopt(p){
+  if (!p || !p.u || !p.k || !p.raw || (cfg && cfg.kw)) return false;          // never replaces a phone's own working setup
+  let kw = "raw:" + p.raw;
+  if (NATIVE_OK()) { try { kw = "ks:" + await hp("keyWrap", { data: p.raw }); } catch (e) { console.warn("keystore", e); } }
+  cfg = { u: p.u, k: p.k, a: p.a, kw, cursor: 0, last: 0 }; aes = null; LS.set(CFG_KEY, cfg);
+  soon(); return true;
+}
+
+window.HunterSync = { state: () => ({ configured: !!(cfg && cfg.kw), error: state.error, last: state.last, busy: state.busy }), now, soon, panel, bindPanel, portable, adopt };
 window.addEventListener("online", () => soon());
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") soon(); });
 setTimeout(() => soon(), 4000);

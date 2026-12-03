@@ -648,7 +648,7 @@ function suggestView(){
 function syncLine(){
   if (!window.HunterSync) return "";
   const s = HunterSync.state();
-  if (!s.configured) return `<div class="xp-sync" style="margin-top:8px"><span class="dot"></span>Google Drive sync is off · <button class="chipb" data-xtab="more">Set up</button></div>`;
+  if (!s.configured) return SETTINGS.sync_prompt_dismissed ? "" : `<div class="xp-sync" style="margin-top:8px"><span class="dot"></span>Keep a synced copy in your Google Drive? <button class="chipb" data-xtab="more">Set up</button><button class="chipb" data-xsyncno>Not now</button></div>`;
   const pending = EXP.filter(e => e.sync_status !== "synced").length + RULES.filter(r => r.sync_status !== "synced").length + BUDGETS.filter(b => b.sync_status !== "synced").length;
   const cls = s.error ? "bad" : pending ? "warn" : "ok";
   return `<div class="xp-sync" style="margin-top:8px"><span class="dot ${cls}"></span>${s.error ? "Sync error: " + e$(s.error) : pending ? pending + " change" + (pending > 1 ? "s" : "") + " waiting to sync" : "Synced" + (s.last ? " · " + fmtTime(s.last) : "")}
@@ -751,6 +751,7 @@ function bind(){
   const wh = q("#xwhide"); if (wh) wh.onchange = async () => { SETTINGS.widget_hide = wh.checked; await setMeta("settings", SETTINGS); pushWidget(); toast(wh.checked ? "Widget amounts hidden" : "Widget shows amounts"); };
   const wk = q("#xwks"); if (wk) wk.onchange = async () => { SETTINGS.week_start_day = +wk.value; await setMeta("settings", SETTINGS); toast("Week start saved"); };
   on("[data-xsync]", () => window.HunterSync && HunterSync.now(true));
+  on("[data-xsyncno]", async () => { SETTINGS.sync_prompt_dismissed = true; await setMeta("settings", SETTINGS); toast("OK. You can set up sync any time in Export & sync."); render(); });
   if (window.HunterSync && q("#xsyncbox")) HunterSync.bindPanel(q("#xsyncbox"));
 }
 
