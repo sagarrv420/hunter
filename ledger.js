@@ -101,6 +101,9 @@ const tag = (t, hay) => { if (!t) return t; hay = String(hay).toLowerCase();
       : /\bupi\b|vpa|@|from|by /.test(hay) && !/^money received$/i.test(t.merchant) ? "From people" : "Money received";
   }
   t.xfer = XFER_RE.test(hay);
+  const r = hay.match(/(?:upi ?ref(?:erence)?|\bref(?:erence)?|\brrn|\butr|txn ?(?:id|no)|transaction (?:id|no|ref(?:erence)?))(?:\s*(?:no\.?|number|#|:|-))*\s*([a-z0-9]*\d[a-z0-9]*)/);
+  if (r && r[1].length >= 6) t.ref = r[1];
+  t.ids = [t.id];
   return t; };
 function parseSms(s){
   const body = s.body || "", l = body.toLowerCase(), from = s.from || "";
@@ -139,13 +142,26 @@ function mergeAll(lists){
   const all = [].concat(...lists).filter(Boolean).map(t => Object.assign({}, t)).sort((a, b) => a.date - b.date);
   const out = [];
   for (const t of all){
-    const twin = out.find(o => o.type === t.type && Math.abs(o.amount - t.amount) <= 1 && Math.abs(o.date - t.date) <= 3 * 3600000 && o.src !== t.src + "-");
+    /* the same payment seen twice: same reference number, or the same amount close in time.
+       An email and an SMS for one payment can arrive many hours apart, so across sources the window is 24 h (one email per SMS). */
+    let twin = null, best = Infinity;
+    for (const o of out){
+      if (o.type !== t.type || Math.abs(o.amount - t.amount) > 1) continue;
+      const seen = o.seen || [o.src], gap = Math.abs(o.date - t.date);
+      let same;
+      if (o.ref && t.ref) same = o.ref === t.ref || o.ref.endsWith(t.ref) || t.ref.endsWith(o.ref);
+      else if (o.acct && t.acct && o.acct !== t.acct) same = false;
+      else if (!seen.includes(t.src)) same = gap <= 24 * 3600000;
+      else same = gap <= 3 * 3600000;
+      if (same && gap < best){ twin = o; best = gap; }
+    }
     if (twin){
       // same payment seen twice (e.g. card alert + Razorpay receipt, or email + SMS): keep one, best details
       if (generic(twin) && !generic(t)){ twin.merchant = t.merchant; twin.platform = t.platform; twin.cat = t.cat; }
       if (!twin.acct && t.acct) twin.acct = t.acct;
       if (/Razorpay|Amazon Pay|Email/.test(twin.bank) && !/Razorpay|Amazon Pay|Email/.test(t.bank)) twin.bank = t.bank;
       twin.seen = (twin.seen || [twin.src]).concat(t.src);
+      twin.ids = (twin.ids || [twin.id]).concat(t.ids || [t.id]); if (!twin.ref && t.ref) twin.ref = t.ref;
       continue;
     }
     out.push(Object.assign({}, t));

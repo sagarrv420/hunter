@@ -182,6 +182,7 @@ function ring(pct){
 function homeNudges(x, native){
   const h = new Date().getHours(), out = [];
   if (x && h >= 18 && !x.loggedToday) out.push(["🌙", "Nothing logged today. Add today's spends?", "Add expense", () => HunterExpenses.add()]);
+  if (x && x.dupsToReview) out.push(["⚠️", `${x.dupsToReview} expense${x.dupsToReview > 1 ? "s" : ""} may be saved twice`, "Fix", () => HunterExpenses.open("dups")]);
   if (x && x.suggestionsToReview) out.push(["📩", `${x.suggestionsToReview} spend${x.suggestionsToReview > 1 ? "s" : ""} from Gmail/SMS to review`, "Review", () => HunterExpenses.open("suggest")]);
   if (x && x.recurringToReview) out.push(["🔁", `${x.recurringToReview} possible monthly payment${x.recurringToReview > 1 ? "s" : ""} need your OK`, "Review", () => HunterExpenses.open("recurring")]);
   if (x && h < 12 && x.bills.some(b => b.today)) out.push(["🧾", "A bill is due today", "See", () => HunterExpenses.open("recurring")]);

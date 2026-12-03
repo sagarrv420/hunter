@@ -287,9 +287,42 @@ const LEDGER_CAT = { Food: "food", Groceries: "groceries", Shopping: "shopping",
 function suggestions(){
   const L = (window.HunterLedger && HunterLedger.list()) || [], dismissed = META.suggestDismissed || {};
   const used = new Set(EXP.map(e => e.source_ref).filter(Boolean)), since = startOfMonth(Date.now());   // this month only
-  return L.filter(t => t.type === "debit" && t.date >= since && !dismissed[t.id] && !used.has(t.id) && t.amount > 0)
+  const cand = L.filter(t => t.type === "debit" && t.date >= since && !(t.ids || [t.id]).some(id => dismissed[id] || used.has(id)) && t.amount > 0);
+  /* skip payments you already logged another way (typed, voice, receipt): each logged expense covers one bank payment, the closest in time */
+  const allIds = new Set(L.flatMap(t => t.ids || [t.id]));
+  const pool = live().filter(e => !(e.source_ref && allIds.has(e.source_ref)) && e.transaction_datetime >= since - DAY);
+  const covered = new Set();
+  for (const t of cand.slice().sort((x, y) => x.date - y.date)){
+    let best = null, gap = DAY + 1;
+    for (const e of pool){ const g = Math.abs(e.transaction_datetime - t.date); if (!covered.has(e) && Math.abs(e.amount - Math.round(t.amount * 100)) <= 100 && g < gap){ best = e; gap = g; } }
+    if (best){ covered.add(best); t._logged = true; } else t._logged = false;
+  }
+  return cand.filter(t => !t._logged)
     .slice(0, 40).map(t => ({ t, category_id: learned(t.merchant) || learned(t.platform) ||
       (/croma|reliance digital|apple|samsung|vijay sales/i.test(t.platform + " " + t.merchant) ? "electronics" : (LEDGER_CAT[t.cat] || "other")) }));
+}
+
+/* expenses that look like the same payment saved twice (usually once from Gmail, once from SMS) */
+function dupPairs(){
+  const ok = META.dupOk || {}, list = live().slice().sort((a, b) => a.transaction_datetime - b.transaction_datetime), out = [], used = new Set();
+  for (let i = 0; i < list.length; i++){
+    const a = list[i]; if (used.has(a.expense_id)) continue;
+    for (let j = i + 1; j < list.length && list[j].transaction_datetime - a.transaction_datetime <= DAY; j++){
+      const b = list[j]; if (used.has(b.expense_id) || Math.abs(a.amount - b.amount) > 100) continue;
+      const auto = x => x.source === "sms" || x.source === "gmail";
+      if (!(auto(a) || auto(b)) || a.source === "recurring" || b.source === "recurring") continue;
+      if (a.source === b.source && !(a.source_ref && a.source_ref === b.source_ref)) continue;   // same source: only if it's the very same message saved twice
+      const key = [a.expense_id, b.expense_id].sort().join("|"); if (ok[key]) continue;
+      out.push({ a, b, key }); used.add(a.expense_id); used.add(b.expense_id); break;
+    }
+  }
+  return out.reverse();
+}
+function dupView(){
+  const d = dupPairs();
+  return `<div class="sub">Each pair has the same amount within a day, and at least one came from Gmail or SMS. Delete the extra copy, or keep both if they really were two payments.</div>
+    ${d.length ? d.map(p => `<div class="card" style="margin-top:10px;padding:10px">${[p.a, p.b].map(e => rowHtml(e) + `<div class="inline" style="margin:4px 0 8px"><button class="chipb" data-xdupdel="${e$(e.expense_id)}">Delete this copy</button></div>`).join("")}
+      <button class="chipb" data-xdupok="${e$(p.key)}">Keep both: not a duplicate</button></div>`).join("") : '<div class="xp-empty">No duplicates found.</div>'}`;
 }
 
 /* ======================= chat & voice entry ======================= */
@@ -501,6 +534,8 @@ function homeView(){
     ${bud ? `<div class="sub" style="margin-top:8px">Monthly budget: ${inr(bud.spent)} of ${inr(bud.b.amount_limit)} · <b style="color:${bud.pct >= 1 ? "var(--bad)" : bud.pct >= .8 ? "var(--warn)" : "var(--ok)"}">${bud.left >= 0 ? inr(bud.left) + " left" : inr(-bud.left) + " over"}</b></div>` : ""}
     <button class="btn primary xp-add" data-xadd>＋ Add expense</button>
     ${syncLine()}`;
+  const dups = dupPairs();
+  if (dups.length) html += `<div class="xp-h">Possible duplicates <small>${dups.length}</small></div><button class="chipb" data-xtab="dups">Review ${dups.length} pair${dups.length > 1 ? "s" : ""}</button>`;
   if (sug.length) html += `<div class="xp-h">From Gmail & SMS <small>${sug.length} to review</small></div>
     ${sug.slice(0, 3).map(s => `<div class="xp-row" style="cursor:default"><span class="ic" aria-hidden="true">${catOf(s.category_id).icon}</span><b>${e$(s.t.merchant)}</b><span class="v">₹${Math.round(s.t.amount).toLocaleString("en-IN")}</span>
       <span class="s">${fmtDay(s.t.date)} · ${e$(s.t.src)} · ${e$(catOf(s.category_id).category_name)}?
@@ -682,7 +717,7 @@ function moreView(){
 /* ---------- render ---------- */
 function render(){
   if (!ready){ TV.innerHTML = shell('<div class="sub">Opening your expenses…</div>'); bindTools(); whenReady().then(render); return; }
-  const body = { home: homeView, ledger: ledgerView, calendar: calendarView, reports: reportsView, budgets: budgetsView, recurring: recurringView, more: moreView, suggest: suggestView }[view.tab] || homeView;
+  const body = { home: homeView, ledger: ledgerView, calendar: calendarView, reports: reportsView, budgets: budgetsView, recurring: recurringView, more: moreView, suggest: suggestView, dups: dupView }[view.tab] || homeView;
   const y = TV.scrollTop;
   TV.innerHTML = shell(body());
   TV.scrollTop = y;
@@ -707,6 +742,8 @@ function bind(){
   on("[data-xmo]", b => { view.mo = Math.min(0, view.mo + +b.dataset.xmo); render(); });
   /* suggestions */
   on("[data-xsadd]", b => { const s = suggestions().find(x => x.t.id === b.dataset.xsadd); if (s) openSheet(null, { amount: Math.round(s.t.amount * 100), category_id: s.category_id, description: s.t.merchant, transaction_datetime: s.t.date, source: s.t.src === "SMS" ? "sms" : "gmail", source_ref: s.t.id }); });
+  on("[data-xdupdel]", async b => { const e = EXP.find(x => x.expense_id === b.dataset.xdupdel); if (!e || !confirm("Delete this copy (" + inr(e.amount) + ", " + (e.description || "expense") + ")? The other copy stays.")) return; await deleteExpense(e); render(); toast("Duplicate deleted"); });
+  on("[data-xdupok]", async b => { await setMeta("dupOk", Object.assign({}, META.dupOk, { [b.dataset.xdupok]: Date.now() })); render(); });
   on("[data-xsall]", async () => { if (!confirm("Skip all " + suggestions().length + " for now? They won't be suggested again.")) return; const d = Object.assign({}, META.suggestDismissed); suggestions().forEach(x => d[x.t.id] = Date.now()); await setMeta("suggestDismissed", d); render(); });
   on("[data-xsno]", async b => { await setMeta("suggestDismissed", Object.assign({}, META.suggestDismissed, { [b.dataset.xsno]: Date.now() })); render(); });
   /* budgets */
@@ -971,7 +1008,7 @@ function daySummary(){
   const recent = live().sort((a, b) => b.transaction_datetime - a.transaction_datetime).slice(0, 3)
     .map(e => ({ id: e.expense_id, description: e.description || catOf(e.category_id).category_name, amount: e.amount, icon: catOf(e.category_id).icon, at: e.transaction_datetime }));
   return { today: sum(inRange(d0, d0 + DAY)), yesterday: sum(inRange(d0 - DAY, d0)), week: sum(inRange(startOfWeek(now), startOfWeek(now) + 7 * DAY)), month: sum(inRange(m0, addMonths(m0, 1))),
-    loggedToday: inRange(d0, d0 + DAY).length, any: live().length > 0, week7, recent, monthRecent, monthCount: inRange(m0, addMonths(m0, 1)).length, recurringToReview: detectRecurring().length, suggestionsToReview: suggestions().length,
+    loggedToday: inRange(d0, d0 + DAY).length, any: live().length > 0, week7, recent, monthRecent, monthCount: inRange(m0, addMonths(m0, 1)).length, recurringToReview: detectRecurring().length, suggestionsToReview: suggestions().length, dupsToReview: dupPairs().length,
     budget: overall ? { left: overall.left, limit: overall.b.amount_limit, pct: overall.pct } : null, bills, inr, inrShort, fmtDay, fmtTime };
 }
 
