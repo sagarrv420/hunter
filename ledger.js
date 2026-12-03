@@ -31,7 +31,7 @@ const CATS = [
   ["Entertainment", /netflix|hotstar|prime video|spotify|bookmyshow|pvr|inox|youtube|zee5|sonyliv|steam/],
   ["Health", /pharm|apollo|medplus|1mg|netmeds|hospital|clinic|diagnostic|practo/],
   ["EMI & investments", /\bemi\b|loan|insurance|\blic\b|premium|\bsip\b|mutual fund|zerodha|groww/],
-  ["Rent & CRED", /\bcred\b|rent/],
+  ["Rent & CRED", /\bcred\b|\brent\b/],
   ["Cash", /\batm\b|cash withdrawal/]
 ];
 const catOf = (type, hay) => {
@@ -105,34 +105,87 @@ const tag = (t, hay) => { if (!t) return t; hay = String(hay).toLowerCase();
   if (r && r[1].length >= 6) t.ref = r[1];
   t.ids = [t.id];
   return t; };
+/* words that mean money actually moved (vs. reminders, offers, requests) */
+const DONE_RE = /\b(debited|credited|deducted|spent|withdrawn|deposited|charged|sent)\b|\b(purchase|payment)\b[^\n]{0,80}\b(processed|confirmed|successful)\b|\bused (at|on|for)\b|\b(dr|cr)\b\.?\s*(inr|rs|₹)|\b(debit|credit)\s*[:\-]?\s*(inr|rs|₹|of|with)/;
+/* never transactions, whatever else they say */
+const HARD_SKIP = /\botp\b|otp\s*\d|one[- ]time password|verification code|safekey|\bpayment request\b|collect request|\bhas requested\b|requesting payment|request(ed)? money|requests? rs|\bdeclined\b|\bfailed\b|unsuccessful|could not be (processed|completed)|not been processed|will be (auto[- ]?)?debited|to be debited|will be (charged|deducted)|is blocked in your|pre-?approved|apply now|credited to (the )?beneficiary|retention of funds|interest .{0,25}paid on your .{0,25}deposit|\bumrn\b|nach mandate|e-?mandate|mandate (is |has been )?(successfully )?(created|registered|set)|^reminder|\breminder:|offer valid|t&c apply|\bget (cr|rs|inr|₹)|no salary credit|avoid (service|penal) charges?/;
+/* reminders / offers: skip unless money clearly moved */
+const SOFT_SKIP = /\bis due\b|\bdue on\b|due date|payment due|min(imum)?\.? (amt|amount) due|in arrears|overdue|ignore if (already )?paid|statement|\boffer\b|cashback up ?to|e-?voucher|smart ?emi|into emi|\bmandate\b/;
+/* paying a credit card bill (from a bank, CRED, BBPS…): a Card bill, never spend */
+const CARD_PAY_RE = /payment (of .{0,30})?(has been )?(successfully )?(received|credited|realised|realized) .{0,60}(credit ?card|card account|card (no|ending)|bobcard|creditcard)|received .{0,40}towards your .{0,40}card|card (bill|dues) (payment )?(of .{0,25})?received|payment .{0,45}credited (to|towards) your .{0,40}card|received your payment of .{0,40}towards your .{0,40}card|repayment of .{0,30}received|credited to your card account|thank you for (your |the )?payment of .{0,40}(credit ?card|card ending)/;
+const CUR = "(inr|rs|₹|usd|eur|gbp|aed|sgd|aud|cad|chf|jpy|sar|qar|thb)";
+/* "Rs.50" = ₹50, "Rs..50" = ₹0.50, "USD .28" = 0.28 */
+const AMT_RE = new RegExp("(?:^|[^a-z])" + CUR + "(?![a-z])[:]*(?:\\.(\\.\\d{1,2})(?![\\d.])|\\s+(\\.\\d{1,2})(?![\\d.])|[\\s:]*\\.?\\s*(\\d[\\d,]*(?:\\.\\d+)?))", "gi");
+function amountsIn(body){
+  const out = []; let m; AMT_RE.lastIndex = 0;
+  while ((m = AMT_RE.exec(body))){
+    const before = body.slice(Math.max(0, m.index - 30), m.index + 1).toLowerCase();
+    const v = parseFloat((m[2] || m[3] || m[4] || "").replace(/,/g, ""));
+    if (!(v > 0) || v > 1e8) continue;
+    out.push({ v, at: m.index, cur: /^(inr|rs|₹)$/i.test(m[1]) ? "" : m[1].toUpperCase(), bal: /\b(bal|balance|limit|lmt|avl|aval|avbl|avlb|available)(\s*(bal|balance|limit|lmt))?\.?\s*(is|of|amt|:|-)?\s*[:.\-]?\s*.$/.test(before) });
+  }
+  return out;
+}
+const DEB_RE = /\b(debited|debit(?!\s*card)|spent|paid|sent|withdrawn|purchase|txn of|transaction of|transaction number|charged|deducted|transferred to|payment of|done at|thank you for using)\b|\bused (at|on|for)\b|\bdr\b|\bpayment\b(?=[^\n]{0,60}\bconfirmed)|\bpurchase\b/;
+const CRE_RE = /\b(credited|credit(?!\s*card|\s*limit|\s*score)|received|deposited|refund(ed)?|reversed|reversal|cashback)\b|\bcr\b/;
 function parseSms(s){
-  const body = s.body || "", l = body.toLowerCase(), from = s.from || "";
+  const body = String(s.body || "").normalize("NFKC").replace(/\s+/g, " "), from = s.from || "";
   if (!/[A-Za-z]/.test(from) || /^\+?\d[\d\s-]{6,}$/.test(from)) return null;
-  if (/\b(otp|one time password|verification code)\b/.test(l)) return null;
-  if (/\b(is due|due on|due date|payment due|min(imum)? amt due|requested|request(ed)? money|collect request|declined|failed|unsuccessful|will be debited|to be debited|offer|cashback up ?to|pre-?approved|apply now|statement)\b/.test(l)) return null;
-  const am = body.match(/(?:rs\.?|inr|₹)\s*([\d,]*\.?\d+)/i) || body.match(/\b(?:debited|credited|paid|spent|sent)\s+(?:by|for|with|of)?\s*([\d,]+(?:\.\d{1,2})?)\b/i);
-  if (!am) return null;
-  const amount = parseFloat(am[1].replace(/,/g, "")); if (!(amount > 0) || amount > 1e8) return null;
-  let type = null;
-  if (/payment (of .{0,25})?(has been )?received .{0,40}(credit )?card|received .{0,30}towards your .{0,20}card|card (bill|dues) (payment )?received|payment .{0,20}credited to your .{0,15}card/.test(l)) type = "transfer";
+  const l0 = body.toLowerCase();
+  if (HARD_SKIP.test(l0)) return null;
+  { const cv = l0.search(/\bconvert\b.{0,80}\b(smart ?emi|emi)\b/), am = l0.search(/(inr|rs\.?|₹)\s*[\d.]/); if (cv >= 0 && (am < 0 || cv < am)) return null; }   // "Convert Rs.3619 to EMI" is an offer; "…spent. Convert to EMI?" is a real spend
+  if (SOFT_SKIP.test(l0) && !DONE_RE.test(l0)) return null;
+  /* ignore the "Bal INR 9,000 CR" style balance tail when deciding in or out */
+  const l = l0.replace(/(avl|aval|avbl|available|final|updated)?\.?\s*(bal|balance|limit|lmt)\.?[^a-z\d]{0,12}(inr|rs\.?|₹)?\s*[\d,]+(\.\d+)?\s*(cr|dr)?\b/g, " ");
+  let type = null, merchant = "";
+  if (CARD_PAY_RE.test(l)) type = "transfer";
+  else if (/debited .{0,70}(&|and) (acct|a\/c|account) .{0,15}(is )?credited/.test(l)) { type = "debit"; const to = body.match(/(?:&|and)\s+(?:acct|a\/c|account)\s*(?:no\.?)?\s*([x*\d]{3,})/i); merchant = "To account ··" + (to ? to[1].replace(/\D/g, "").slice(-4) : ""); }
+  else if (/your (neft|imps|rtgs|upi) (transaction|transfer|payment).{0,140}credited to/.test(l)) { type = "debit"; merchant = (body.match(/\bof\s+([A-Za-z][A-Za-z .]{2,40}?)\s+on\b/i) || [])[1] || "Bank transfer"; }
+  else if (/(has been|been|is|was) reversed|credited back|reversal (of|for)|reversed and credited/.test(l) && !/will be reversed/.test(l)) type = "credit";
+  else if (/\bhas received (rs|inr|₹)/.test(l) && /from your (a\/c|acct|account)/.test(l)) { type = "debit"; merchant = (body.match(/([A-Za-z][\w&'. -]{1,60}?)\s+has received/i) || [])[1] || ""; merchant = merchant.replace(/^dear customer,?\s*/i, ""); }
+  else if (/(sent|transferred|added) to your .{0,25}(a\/c|acct|account|bank|wallet)/.test(l) && !/from your/.test(l)) type = "credit";
   else {
-    const deb = l.search(/\b(debited|spent|paid|sent|withdrawn|purchase|txn of|used for|charged|deducted|transferred to|payment of)\b/);
-    const cre = l.search(/\b(credited|received|deposited|refund(ed)?)\b/);
-    if (deb >= 0 && (cre < 0 || deb < cre)) type = "debit"; else if (cre >= 0) type = "credit"; else return null;
+    const d = l.search(DEB_RE), c = l.search(CRE_RE);
+    if (d >= 0 && (c < 0 || d < c)) type = "debit"; else if (c >= 0) type = "credit"; else return null;
   }
-  let merchant = "";
-  const vpa = body.match(/(?:to|from|vpa)\s+([a-z0-9._-]{3,}@[a-z]{2,})/i);
-  if (vpa) merchant = vpa[1].split("@")[0].replace(/[._-]+/g, " ");
-  const stop = /^(rs|inr|a\/?c|ac|acct|account|your|card|bank|you|date|the|upi|neft|imps)\b/i;
-  for (const mm of body.matchAll(/\b(?:at|to|towards|for|by|from|info:?)\s+([A-Za-z][A-Za-z0-9&'._\- ]{2,38}?)(?=\s+(?:on|ref|refno|upi|via|avl|avbl|if|thru|using|from|txn|dated|not)\b|[.,;(]|\s*$)/gi)){
-    const c = mm[1].trim().replace(/^(neft|imps|rtgs|upi)\s+/i, "");
-    if (c.length >= 3 && !stop.test(c) && !/^\d/.test(c)){ merchant = c; break; }
+  /* the amount: the one closest to the words that say money moved, never the balance or limit */
+  const cands = amountsIn(body).filter(x => !x.bal);
+  let amt = null;
+  if (cands.length){
+    const verbAt = Math.max(0, (type === "credit" ? l.search(CRE_RE) : l.search(DEB_RE)));
+    amt = cands.slice().sort((x, y) => Math.abs(x.at - verbAt) - Math.abs(y.at - verbAt))[0];
+  } else {
+    const m2 = body.match(/\b(?:debited|credited|paid|spent|sent)\s+(?:by|for|with|of)?\s*([\d,]+(?:\.\d{1,2})?)\b/i);
+    if (m2) amt = { v: parseFloat(m2[1].replace(/,/g, "")), cur: "" };
   }
-  merchant = merchant.replace(/\b(a\/c|ac|xx+\d*)\b.*$/i, "").replace(/\s+/g, " ").trim();
-  if (type === "transfer") merchant = "Card bill payment";
+  if (!amt || !(amt.v > 0)) return null;
+  const amount = amt.v;
+  if (!merchant){
+    const vpa = body.match(/(?:to|from|vpa)\s+([a-z0-9._-]{3,}@[a-z]{2,})/i);
+    if (vpa) merchant = vpa[1].split("@")[0].replace(/[._-]+/g, " ");
+  }
+  /* the shop or person: try the words that usually name them, in order of how reliable they are */
+  const stop = /^(rs|inr|a\/?c|ac|acct|account|your|card|bank|you|date|the|upi|neft|imps|rtgs|mb|mob|transfer|merchant|dispute|details|more|assistance|registered|customer)\b/i;
+  const clean = c => String(c || "").replace(/\b(a\/c|ac|acct|xx+\d*|[x*]{2,}\d*)\b.*$/i, "").replace(/^(neft|imps|rtgs|upi)[\s\/-]+/i, "").replace(/\s+/g, " ").trim();
+  const ok = c => c.length >= 3 && !stop.test(c) && !/^\d/.test(c) && !/\b(card|a\/c|account|bank|wallet)$/i.test(c) && (c.match(/\d/g) || []).length < c.length / 2;
+  const STOPAHEAD = "(?=\\s+(?:on|ref|refno|upi|via|avl|avbl|aval|if|thru|using|from|txn|dated|not|is|with|at|in|and|for)\\b|[.,;(/|]|\\s*-\\s|\\s*$)";
+  const grab = re => { for (const mm of body.matchAll(re)){ const c = clean(mm[1]); if (ok(c)) return c; } return ""; };
+  if (!merchant && type === "debit") merchant = grab(/;\s*([A-Za-z][A-Za-z0-9&'. -]{2,40}?)\s+credited/gi);
+  if (!merchant){
+    const info = body.match(/\binfo\s*[:\-]?\s*(?:[a-z]+\/[a-z]+\/\d+\/)?\s*([A-Za-z][A-Za-z0-9&'. -]{2,38}?)(?=\s+on\b|[.,;]|$)/i);
+    if (info && ok(clean(info[1]))) merchant = clean(info[1]);
+  }
+  for (const w of (type === "credit" ? ["from", "by"] : ["at", "to", "towards", "for", "on", "by"])){
+    if (merchant) break;
+    merchant = grab(new RegExp("\\b" + w + "\\s+([A-Za-z][A-Za-z0-9&'._\\- ]{1,40}?)" + STOPAHEAD, "gi"));
+  }
+  merchant = clean(merchant);
+  if (type === "transfer") merchant = /\bcred\b/i.test(body + " " + from) ? "Card bill via CRED" : "Card bill payment";
   if (!merchant) merchant = type === "credit" ? "Money received" : "Other";
-  const platform = type === "transfer" ? "Card bills" : platformOf(merchant);
-  return tag({ id: "s:" + s.date + ":" + amount, src: "SMS", amount, type, merchant: title(merchant), platform, cat: catOf(type, (merchant + " " + l)), bank: bankOfSms(from), acct: (body.match(/(?:a\/c|ac|acct|account|card)[^\d]{0,14}(\d{3,4})\b/i) || [])[1] || "", date: s.date }, merchant + " " + l);
+  const platform = type === "transfer" ? "Card bills" : type === "self" ? "Self transfer" : platformOf(merchant);
+  const t = tag({ id: "s:" + s.date + ":" + amount, src: "SMS", amount, type, merchant: title(merchant), platform, cat: type === "self" ? "Self transfer" : catOf(type === "self" ? "debit" : type, (merchant + " " + l)), bank: bankOfSms(from), acct: (body.match(/(?:a\/c|ac|acct|account|card)[^\d]{0,14}(\d{3,4})\b/i) || [])[1] || "", date: s.date }, merchant + " " + l);
+  if (amt.cur) t.cur = amt.cur;
+  return t;
 }
 window.__ledgerParse = { mail: parseMail, sms: parseSms, merge: l => mergeAll(l) };
 
