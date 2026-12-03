@@ -60,6 +60,8 @@ android {
 
 dependencies {
     implementation "androidx.webkit:webkit:1.11.0"
+    // on-device text recognition for receipts (bundled model: works offline, the photo never leaves the phone)
+    implementation "com.google.mlkit:text-recognition:16.0.1"
 }
 
 /* Ship the web app (repo root) inside the APK as assets/www: the app never loads its code from the internet. */

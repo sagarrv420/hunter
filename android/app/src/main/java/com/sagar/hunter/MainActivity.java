@@ -177,6 +177,51 @@ public class MainActivity extends Activity {
             main.postDelayed(migrateTimeout, 15000);
             web.loadUrl(MIGRATE_URL);
         } else web.loadUrl(HOME);
+        handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+    }
+
+    static final String ACT_ADD = "com.sagar.hunter.ADD_EXPENSE", ACT_OPEN = "com.sagar.hunter.OPEN_EXPENSES";
+    /** Share sheet and widget: hand the item to the app's pages, which only ever pre-fill a form you confirm. */
+    private void handleIntent(Intent i) {
+        if (i == null) return;
+        try {
+            String act = i.getAction();
+            org.json.JSONObject a = new org.json.JSONObject();
+            if (ACT_ADD.equals(act)) a.put("type", "addExpense");
+            else if (ACT_OPEN.equals(act)) a.put("type", "openExpenses");
+            else if (Intent.ACTION_SEND.equals(act)) {
+                String type = i.getType() == null ? "" : i.getType();
+                a.put("type", "share");
+                if (type.startsWith("image/")) {
+                    Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
+                    if (u == null) return;
+                    byte[] data;
+                    try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[65536]; int n, total = 0;
+                        while ((n = in.read(buf)) > 0) { total += n; if (total > 15 * 1024 * 1024) throw new Exception("too large"); bo.write(buf, 0, n); }
+                        data = bo.toByteArray();
+                    }
+                    a.put("kind", "image"); a.put("mime", type); a.put("b64", android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP));
+                } else {
+                    CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                    if (t == null) return;
+                    String s = t.toString(); if (s.length() > 4000) s = s.substring(0, 4000);
+                    a.put("kind", "text"); a.put("text", s);
+                }
+            } else return;
+            i.setAction(null);                        // handle once, not again after rotation
+            bridge.setAction(a);
+        } catch (Exception e) {
+            android.widget.Toast.makeText(this, "HUNTER couldn't open that: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     SharedPreferences prefs() { return getSharedPreferences("hunter", MODE_PRIVATE); }

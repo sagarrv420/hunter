@@ -310,6 +310,43 @@ document.getElementById("msgs").addEventListener("click", async ev => {
   if (g){ document.querySelector('nav button[data-v="toolsView"]').click(); view.tab = "home"; openPanel("expenses"); }
 });
 
+/* ======================= reading receipts & payment screenshots ======================= */
+const NUM = /(?:₹|rs\.?|inr)?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/gi;
+function readReceipt(text){
+  const lines = String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const val = s => toPaise(s.replace(/[₹,\s]|rs\.?|inr/gi, ""));
+  let amount = 0, how = "";
+  // 1. UPI / payment apps: "₹150", "Paid ₹150 to X", "Rs. 150.00 debited"
+  const upi = String(text).match(/(?:paid|sent|debited|payment of|amount)\s*(?:of)?\s*(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/i) || String(text).match(/₹\s*([\d,]+(?:\.\d{1,2})?)/);
+  // 2. receipts: the number on a "total" line (largest if several)
+  const totals = [];
+  lines.forEach((l, i) => {
+    if (!/(grand\s*total|net\s*(amount|payable|total)|total\s*(amount|payable|due)?|amount\s*(paid|payable|due)|to\s*pay|bill\s*amount|you\s*paid)/i.test(l) || /sub\s*-?\s*total|total\s*(qty|items?|savings?|discount|tax|gst)/i.test(l)) return;
+    const here = [...l.matchAll(NUM)].map(m => val(m[0])).filter(v => v > 0);
+    const next = i + 1 < lines.length ? [...lines[i + 1].matchAll(NUM)].map(m => val(m[0])).filter(v => v > 0) : [];
+    const v = (here.length ? here : next).pop(); if (v) totals.push(v);
+  });
+  if (totals.length){ amount = Math.max(...totals); how = "total line"; }
+  else if (upi){ amount = val(upi[1]); how = "payment amount"; }
+  else {
+    const cands = [...String(text).matchAll(/(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)|\b(\d{1,3}(?:,\d{3})*\.\d{2})\b/gi)].map(m => val(m[1] || m[2])).filter(v => v > 0 && v < 1e9);
+    if (cands.length){ amount = Math.max(...cands); how = "largest amount"; }
+  }
+  // merchant: "Paid to X" / "To X" in payment apps, else the first line that looks like a name
+  let merchant = ((String(text).match(/(?:paid to|sent to|payment to|to:?)\s+([A-Za-z][A-Za-z0-9&.' -]{2,40})/i) || [])[1] || "").trim();
+  if (!merchant) merchant = (lines.find(l => /[a-z]{3}/i.test(l) && !/\d{6,}|tax|invoice|gst|bill|receipt|date|time|cash|total|thank|welcome|phone|tel|www|@|road|street|nagar|layout|cross|main|ltd|pvt/i.test(l) && l.length <= 40) || "").trim();
+  merchant = merchant.replace(/^vpa\s+/i, "").replace(/@\S*/, "").replace(/\s+(on|via|using|from)\b.*$/i, "").trim();
+  if (merchant === merchant.toUpperCase()) merchant = merchant.toLowerCase();
+  merchant = merchant.replace(/\b\w/g, c => c.toUpperCase()).slice(0, 60);
+  return { amount: amount > 0 && amount < 1e9 ? amount : 0, merchant, how };
+}
+async function ocrBlob(blob){
+  if (typeof NATIVE === "undefined" || !NATIVE) return null;
+  const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(",")[1] || ""); fr.readAsDataURL(blob); });
+  const res = await hp("ocr", { data: b64 });
+  return Object.assign(readReceipt(res.text), { text: res.text });
+}
+
 /* ======================= receipts (SRS 12) ======================= */
 const RECEIPT_MAX_IN = 15 * 1024 * 1024;
 async function compressImage(file){
@@ -676,7 +713,7 @@ async function openSheet(e, preset){
   closeSheet();
   const v = Object.assign({ amount: "", category_id: "", description: "", notes: "", tags: [], transaction_datetime: Date.now() }, e || {}, preset || {});
   const receipts = e ? (await Promise.all((e.receipt_ids || []).map(id => getOne("receipts", id)))).filter(r => r && !r.is_deleted && r.blob) : [];
-  let newBlob = null;
+  let newBlob = (preset && preset.receiptBlob) || null;
   sheetEl = document.createElement("div"); sheetEl.className = "xp-sheet"; sheetEl.setAttribute("role", "dialog"); sheetEl.setAttribute("aria-label", e ? "Edit expense" : "Add expense");
   sheetEl.innerHTML = `<div><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${e ? "Edit expense" : "Add expense"}</h3><button class="chipb" data-xclose aria-label="Close">✕</button></div>
     <label for="xa">Amount (₹)</label><input id="xa" class="xp-amt" inputmode="decimal" autocomplete="off" placeholder="0" value="${v.amount ? rupees(v.amount) : ""}">
@@ -687,6 +724,7 @@ async function openSheet(e, preset){
     <label for="xn">Notes (optional)</label><textarea id="xn" rows="2" maxlength="2000">${e$(v.notes)}</textarea>
     <label>Receipt (optional)</label><div class="inline" id="xr">${receipts.map(r => `<button class="chipb" data-xrcpt="${r.receipt_id}" aria-label="Open receipt"><img class="xp-thumb" alt="" src="${URL.createObjectURL(r.blob)}"></button>`).join("")}
       <button class="chipb" data-xcam>📷 Take photo</button><button class="chipb" data-xpick>🖼️ Choose photo</button></div>
+    <div class="sub" id="xocr" aria-live="polite"></div>
     <div class="xp-err" id="xerr" role="alert"></div>
     <div class="inline" style="margin-top:10px"><button class="btn primary" data-xsave style="flex:1;min-height:48px">Save</button>${e ? '<button class="btn danger" data-xdel>Delete</button>' : ""}</div></div>`;
   document.body.appendChild(sheetEl);
@@ -695,11 +733,25 @@ async function openSheet(e, preset){
   q("[data-xclose]").onclick = closeSheet;
   sheetEl.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { v.category_id = b.dataset.c; sheetEl.querySelectorAll("[data-c]").forEach(x => x.classList.toggle("on", x === b)); });
   sheetEl.querySelectorAll("[data-xrcpt]").forEach(b => b.onclick = () => { const r = receipts.find(x => x.receipt_id === b.dataset.xrcpt); if (r) showReceipt(r.blob); });
+  const scan = async blob => {
+    const hint = q("#xocr"); if (typeof NATIVE === "undefined" || !NATIVE) return;
+    hint.textContent = "Reading the receipt…";
+    try {
+      const r = await ocrBlob(blob);
+      if (!r || (!r.amount && !r.merchant)) { hint.textContent = "Couldn't read an amount from this photo. Type it in."; return; }
+      if (r.amount && !q("#xa").value) q("#xa").value = rupees(r.amount);
+      if (r.merchant && !q("#xd").value) q("#xd").value = r.merchant;
+      const lc = r.merchant && learned(r.merchant);
+      if (lc && !v.category_id){ v.category_id = lc; sheetEl.querySelectorAll("[data-c]").forEach(x => x.classList.toggle("on", x.dataset.c === lc)); }
+      hint.textContent = `Read from the photo: ${r.amount ? inr(r.amount) : "no amount"}${r.merchant ? " · " + r.merchant : ""}. Check before saving.`;
+    } catch (err) { hint.textContent = "Couldn't read the photo: " + err.message; }
+  };
   const takePhoto = async capture => {
     const f = await pickFile("image/*", capture); if (!f) return;
-    try { newBlob = await compressImage(f); q("#xr").insertAdjacentHTML("afterbegin", `<img class="xp-thumb" alt="New receipt" src="${URL.createObjectURL(newBlob)}">`); }
+    try { newBlob = await compressImage(f); q("#xr").insertAdjacentHTML("afterbegin", `<img class="xp-thumb" alt="New receipt" src="${URL.createObjectURL(newBlob)}">`); scan(newBlob); }
     catch (err) { q("#xerr").textContent = err.message; }
   };
+  if (newBlob){ q("#xr").insertAdjacentHTML("afterbegin", `<img class="xp-thumb" alt="Shared photo" src="${URL.createObjectURL(newBlob)}">`); if (!v.amount) scan(newBlob); }
   q("[data-xcam]").onclick = () => takePhoto("environment");
   q("[data-xpick]").onclick = () => takePhoto(null);
   setTimeout(() => { if (!e) q("#xa").focus(); }, 60);
@@ -711,6 +763,7 @@ async function openSheet(e, preset){
     try {
       const fields = { amount, category_id: v.category_id, description: q("#xd").value, notes: q("#xn").value, tags: q("#xg").value.split(","), transaction_datetime: t };
       if (preset && preset.source) Object.assign(fields, { source: preset.source, source_ref: preset.source_ref });
+      if (preset && preset.notes && !e) fields.notes = fields.notes || preset.notes;
       let saved = await saveExpense(fields, e);
       if (newBlob){ const r = await addReceipt(saved.expense_id, newBlob); saved = await saveExpense(Object.assign({}, saved, { receipt_ids: [...(saved.receipt_ids || []), r.receipt_id] }), saved); }
       closeSheet(); toast(e ? "Expense updated" : "Saved " + inr(amount) + " · " + catOf(v.category_id).category_name); render();
@@ -862,7 +915,7 @@ function daySummary(){
 window.HunterExpenses = {
   dump, load, whenReady, daySummary, open: tab => { document.querySelector('nav button[data-v="toolsView"]').click(); view.tab = tab || "home"; openPanel("expenses"); },
   _internal: { get EXP(){ return EXP; }, get RULES(){ return RULES; }, get BUDGETS(){ return BUDGETS; }, get META(){ return META; },
-    put, getAll, getOne, setMeta, runRecurring, parseExpense, learned, saveExpense, deleteExpense, detectRecurring, totalsNow, budgetStatus, inRange, sum, catOf,
+    put, getAll, getOne, setMeta, runRecurring, parseExpense, learned, readReceipt, saveExpense, deleteExpense, detectRecurring, totalsNow, budgetStatus, inRange, sum, catOf,
     reload: async () => { EXP = await getAll("expenses"); RULES = await getAll("rules"); BUDGETS = await getAll("budgets"); }, render: () => currentPanel === "expenses" && render() }
 };
 const _rt = renderTools;
@@ -878,6 +931,35 @@ renderTools = function(){
     }
   }
 };
+/* share sheet & home-screen widget (data from other apps only pre-fills a form you confirm) */
+let takingAction = false;
+async function takeActions(){
+  if (typeof NATIVE === "undefined" || !NATIVE || takingAction) return;
+  takingAction = true;
+  try {
+    await whenReady();
+    const a = await hp("takeAction"); if (!a || !a.type) return;
+    if (a.type === "openExpenses") return HunterExpenses.open("home");
+    if (a.type === "addExpense"){ HunterExpenses.open("home"); return openSheet(null); }
+    if (a.type === "share" && a.kind === "image"){
+      HunterExpenses.open("home");
+      const bin = atob(a.b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      const blob = await compressImage(new File([u], "shared", { type: /^image\/(jpeg|png|webp)$/.test(a.mime) ? a.mime : "image/jpeg" }));
+      return openSheet(null, { receiptBlob: blob });
+    }
+    if (a.type === "share" && a.kind === "text"){
+      const r = readReceipt(a.text);
+      if (r.amount){ HunterExpenses.open("home"); return openSheet(null, { amount: r.amount, description: r.merchant, category_id: (r.merchant && learned(r.merchant)) || "", notes: String(a.text).slice(0, 500) }); }
+      document.querySelector('nav button[data-v="chatView"]').click();
+      const box = document.getElementById("input"); if (box){ box.value = String(a.text).slice(0, 2000); box.focus(); }
+      toast("No amount found, so I put the text in chat.");
+    }
+  } catch (e) { toast("Couldn't open that: " + e.message); }
+  finally { takingAction = false; }
+}
+if (typeof hpListeners !== "undefined") hpListeners.action = [() => takeActions()];
+whenReady().then(takeActions);
+
 const prevIntercept = window.hunterIntercept;
 window.hunterIntercept = async (text, voice) => (await expenseFromChat(text, voice)) || (prevIntercept ? prevIntercept(text, voice) : false);
 window.addEventListener("focus", () => { if (ready) runRecurring(); });

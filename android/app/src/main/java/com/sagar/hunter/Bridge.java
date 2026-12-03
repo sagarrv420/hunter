@@ -302,6 +302,10 @@ public class Bridge implements WebViewCompat.WebMessageListener {
                 case "keyUnwrap": bg.execute(() -> {
                     try { reply(id, keyCrypt(false, a.optString("data"))); } catch (Exception e) { fail(id, "keystore: " + e.getMessage()); }
                 }); break;
+                case "ocr": bg.execute(() -> {
+                    try { reply(id, ocr(a.optString("data"))); } catch (Exception e) { fail(id, "ocr: " + e.getMessage()); }
+                }); break;
+                case "takeAction": { JSONObject p = pendingAction; pendingAction = null; reply(id, p); break; }
                 case "remindCancel": ReminderReceiver.cancel(act, a.optString("rid")); reply(id, "cancelled"); break;
                 case "notify": need(id, new String[]{"notify"}, () -> {
                     ReminderReceiver.show(act, (int) (System.currentTimeMillis() % 100000), a.optString("title", "HUNTER"), a.optString("text"));
@@ -853,6 +857,36 @@ public class Bridge implements WebViewCompat.WebMessageListener {
         o.put("b64", Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP));
         o.put("w", bmp.getWidth()); o.put("h", bmp.getHeight());
         return o;
+    }
+
+    /* ---------------- things other apps / the widget hand to HUNTER (always treated as untrusted data) ---------------- */
+    volatile JSONObject pendingAction = null;
+    void setAction(JSONObject a) { pendingAction = a; event("action", a.optString("type")); }
+
+    /* ---------------- receipt text recognition: ML Kit, on the phone, offline ---------------- */
+    private JSONObject ocr(String b64) throws Exception {
+        byte[] bytes = Base64.decode(b64, Base64.NO_WRAP);
+        if (bytes.length > 20 * 1024 * 1024) throw new Exception("image too large");
+        android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        if (bmp == null) throw new Exception("not an image");
+        com.google.mlkit.vision.text.TextRecognizer rec = com.google.mlkit.vision.text.TextRecognition.getClient(
+                com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+        try {
+            com.google.mlkit.vision.text.Text t = com.google.android.gms.tasks.Tasks.await(
+                    rec.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)), 30, java.util.concurrent.TimeUnit.SECONDS);
+            JSONArray lines = new JSONArray();
+            for (com.google.mlkit.vision.text.Text.TextBlock b : t.getTextBlocks())
+                for (com.google.mlkit.vision.text.Text.Line l : b.getLines()) {
+                    JSONObject o = new JSONObject();
+                    o.put("text", l.getText());
+                    android.graphics.Rect r = l.getBoundingBox();
+                    if (r != null) { o.put("y", r.top); o.put("h", r.height()); }
+                    lines.put(o);
+                }
+            JSONObject out = new JSONObject();
+            out.put("text", t.getText()); out.put("lines", lines);
+            return out;
+        } finally { rec.close(); }
     }
 
     /* ---------------- Android Keystore: protects secrets HUNTER keeps on the phone (sync key) ---------------- */
