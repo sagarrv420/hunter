@@ -960,12 +960,19 @@ function daySummary(){
   const bills = RULES.filter(r => !r.is_deleted && r.status === "active").map(r => ({ r, at: nextDue(r) }))
     .filter(x => x.at < d0 + 2 * DAY).sort((a, b) => a.at - b.at)
     .map(x => ({ description: x.r.description, amount: x.r.amount, at: x.at, today: x.at < d0 + DAY }));
-  return { today: sum(inRange(d0, d0 + DAY)), yesterday: sum(inRange(d0 - DAY, d0)), month: sum(inRange(m0, addMonths(m0, 1))),
-    budget: overall ? { left: overall.left, limit: overall.b.amount_limit, pct: overall.pct } : null, bills, inr };
+  const week7 = []; for (let i = 6; i >= 0; i--){ const a = d0 - i * DAY; week7.push({ label: new Date(a).toLocaleDateString([], { weekday: "narrow" }), full: fmtDay(a), amount: sum(inRange(a, a + DAY)), today: i === 0 }); }
+  const recent = live().sort((a, b) => b.transaction_datetime - a.transaction_datetime).slice(0, 3)
+    .map(e => ({ id: e.expense_id, description: e.description || catOf(e.category_id).category_name, amount: e.amount, icon: catOf(e.category_id).icon, at: e.transaction_datetime }));
+  return { today: sum(inRange(d0, d0 + DAY)), yesterday: sum(inRange(d0 - DAY, d0)), week: sum(inRange(startOfWeek(now), startOfWeek(now) + 7 * DAY)), month: sum(inRange(m0, addMonths(m0, 1))),
+    loggedToday: inRange(d0, d0 + DAY).length, any: live().length > 0, week7, recent, recurringToReview: detectRecurring().length, suggestionsToReview: suggestions().length,
+    budget: overall ? { left: overall.left, limit: overall.b.amount_limit, pct: overall.pct } : null, bills, inr, inrShort, fmtDay, fmtTime };
 }
 
 /* ======================= wiring ======================= */
 window.HunterExpenses = {
+  add: () => { HunterExpenses.open("home"); openSheet(null); },
+  scan: () => { HunterExpenses.open("home"); openSheet(null).then(() => { const b = sheetEl && sheetEl.querySelector("[data-xcam]"); if (b) b.click(); }); },
+  openExpense: id => { const e = EXP.find(x => x.expense_id === id); HunterExpenses.open("ledger"); if (e) openSheet(e); },
   dump, load, whenReady, daySummary, open: tab => { document.querySelector('nav button[data-v="toolsView"]').click(); view.tab = tab || "home"; openPanel("expenses"); },
   _internal: { get EXP(){ return EXP; }, get RULES(){ return RULES; }, get BUDGETS(){ return BUDGETS; }, get META(){ return META; },
     put, getAll, getOne, setMeta, runRecurring, parseExpense, learned, readReceipt, addCategory, saveCats, get CATS(){ return CATS; }, saveExpense, deleteExpense, detectRecurring, totalsNow, budgetStatus, inRange, sum, catOf,

@@ -135,7 +135,7 @@ input[type=range]{accent-color:var(--brand);padding:0}
 .seg button.on{background:var(--panel);color:var(--text);font-weight:700;box-shadow:0 1px 2px #0002}
 
 .hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 0 4px}
-#homeScope{width:min(58vw,210px);height:min(58vw,210px);border:0;background:none;padding:0;border-radius:50%}
+#homeScope{width:64px;height:64px;padding:0;border-radius:50%}
 #homeScope canvas{width:100%;height:100%;display:block}
 .greet{font:700 25px var(--head);margin:8px 0 2px;letter-spacing:-.01em}
 .status{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:8px}
@@ -146,6 +146,33 @@ input[type=range]{accent-color:var(--brand);padding:0}
 :root[data-theme="dark"] .qa .ic{color:var(--sage)}
 .qa svg{width:22px;height:22px}
 .section-title{font:600 15px var(--head);margin:20px 2px 8px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.h2-top{display:flex;align-items:center;gap:12px;padding:4px 2px 0}.h2-top>div{flex:1;min-width:0}
+.h2-greet{font-size:24px;margin:0 0 2px}
+.h2-orb{width:64px;height:64px;flex:0 0 64px;border-radius:50%;border:1px solid var(--line);background:var(--panel);padding:0;overflow:hidden}
+.h2-orb canvas{width:100%;height:100%}
+.h2-probs{justify-content:flex-start;margin-top:10px}.h2-probs button{display:flex;align-items:center;gap:6px;font:inherit;font-size:12.5px;color:var(--text);background:var(--panel);border:1px solid var(--line);padding:6px 11px;border-radius:16px;min-height:32px}
+.h2-ask{display:flex;gap:8px;align-items:center;margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:5px 5px 5px 16px}
+.h2-ask input{flex:1;border:0;background:transparent;color:var(--text);font:inherit;font-size:15px;min-width:0;outline:0;padding:8px 0}
+.h2-mic{width:42px;height:42px;flex:0 0 42px;border-radius:50%;border:0;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center}.h2-mic svg{width:20px;height:20px}
+.h2-nudge{display:flex;gap:10px;align-items:center;margin-top:10px;padding:10px 12px;background:var(--soft);border-radius:14px;font-size:14px}
+.h2-day{display:flex;flex-direction:column;gap:12px}
+.h2-money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;background:none;border:0;padding:0;color:var(--text);text-align:left;font:inherit;align-items:center}
+.h2-fig{display:flex;flex-direction:column;gap:2px}.h2-fig .k{font-size:12px;color:var(--muted)}.h2-fig b{font:700 19px var(--head);font-variant-numeric:tabular-nums}
+.h2-ring{flex-direction:row;align-items:center;gap:6px}.h2-ring .k{font-size:12px;line-height:1.2}
+.h2-bars{display:flex;gap:6px;align-items:flex-end;height:54px}
+.h2-bars span{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px}
+.h2-bars i{display:block;width:100%;max-width:22px;background:var(--sage);border-radius:4px 4px 0 0;opacity:.55}.h2-bars i.t{opacity:1;background:var(--brand)}
+:root[data-theme="dark"] .h2-bars i.t{background:var(--sage)}
+.h2-bars small{font-size:10.5px;color:var(--muted)}
+.h2-tasks{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:6px}
+.h2-sub{font-size:12.5px;color:var(--muted);font-weight:700}
+.h2-task{display:flex;gap:10px;align-items:center;min-height:36px;font-size:14.5px}.h2-task input{width:20px;height:20px;flex:0 0 20px;margin:0}
+.h2-task span:nth-child(2){flex:1}.h2-task .when{font-size:12px;font-weight:700;color:var(--brand);background:var(--soft);padding:3px 8px;border-radius:9px;white-space:nowrap}
+:root[data-theme="dark"] .h2-task .when{color:var(--sage)}
+.h2-bill{display:flex;gap:10px;align-items:center;font-size:14px}
+.h2-rec{display:flex;gap:12px;align-items:center;width:100%;background:none;border:0;border-top:1px solid var(--line);padding:10px 0;color:var(--text);font:inherit;text-align:left}
+.h2-rec:first-child{border-top:0;padding-top:0}.h2-rec small{color:var(--muted);font-size:12px}.h2-rec b{font-variant-numeric:tabular-nums}
 .upnext .it{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
 .upnext .it:first-child{border-top:0}
 .upnext .when{font-size:12.5px;font-weight:700;color:var(--brand);background:var(--soft);padding:3px 9px;border-radius:10px;white-space:nowrap}

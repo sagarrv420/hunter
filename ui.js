@@ -146,61 +146,131 @@ function goChat(cmd){
   if (cmd){ const i = document.getElementById("input"); i.value = cmd; i.focus(); }
 }
 async function runCmd(cmd){ navBtn("chatView").click(); if (!(window.hunterIntercept && await window.hunterIntercept(cmd))) ask(cmd); }
-/* "Your day": tasks due today, yesterday's spend, budget left, bills due (from Expenses) */
-function dayCard(due){
-  const x = window.HunterExpenses && HunterExpenses.daySummary && HunterExpenses.daySummary();
-  if (!x) return "";
-  const end = new Date(); end.setHours(23, 59, 59, 999);
-  const todayTasks = tasks.filter(t => !t.done && t.due && t.due <= end.getTime()).length;
-  const h = new Date().getHours(), title = h < 12 ? "Your morning" : h < 17 ? "Your day" : "Your evening";
-  const rows = [
-    ["✅", todayTasks ? `${todayTasks} task${todayTasks > 1 ? "s" : ""} due today` : "No tasks due today"],
-    ["💸", `Yesterday ${x.inr(x.yesterday)} · today so far ${x.inr(x.today)}`],
-    x.budget ? ["🎯", x.budget.left >= 0 ? `${x.inr(x.budget.left)} left in this month's budget (${Math.round(x.budget.pct * 100)}% used)` : `${x.inr(-x.budget.left)} over this month's budget`]
-             : ["📅", `${x.inr(x.month)} spent this month`],
-    ...x.bills.map(b => ["🔁", `${esc(b.description)} ${x.inr(b.amount)} due ${b.today ? "today" : "tomorrow"}`])
-  ];
-  return `<div class="section-title">${title}</div><button class="card" id="dayCard" style="width:100%;text-align:left;color:var(--text);display:flex;flex-direction:column;gap:7px">
-    ${rows.map(([i, t]) => `<span style="display:flex;gap:10px;align-items:center"><span aria-hidden="true">${i}</span><span>${t}</span></span>`).join("")}</button>`;
+/* ---------- Home v2: compact greeting, problem-only status, log-or-ask bar, nudges, "Your day", your own tiles, recent spends ---------- */
+ICON.expense = '<path d="M12 5v14M5 12h14"/>';
+ICON.scan = '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 9h8M8 12h8M8 15h5"/>';
+ICON.spends = '<path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/>';
+ICON.photo = '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/>';
+const tools = name => () => { navBtn("toolsView").click(); openPanel(name); };
+const TILES = {
+  expense: ["expense", "Add expense", () => window.HunterExpenses && HunterExpenses.add()],
+  scan: ["scan", "Scan receipt", () => window.HunterExpenses && HunterExpenses.scan(), true],
+  otp: ["otp", "Latest OTP", () => runCmd("show my otp"), true],
+  sms: ["sms", "Last SMS", () => runCmd("show last 3 sms"), true],
+  torch: ["torch", "Torch", () => runCmd(document.body.dataset.torch === "on" ? (document.body.dataset.torch = "off", "torch off") : (document.body.dataset.torch = "on", "torch on")), true],
+  photos: ["photo", "Photos", tools("photos"), true],
+  remind: ["bell", "Remind me", () => goChat("remind me to ")],
+  image: ["image", "Create image", tools("image")],
+  chat: ["chat", "New chat", () => goChat("")],
+  spends: ["spends", "Spends", tools("spend")],
+  excel: ["excel", "Excel macro", () => { S.workMode = "vba"; saveS(); goChat(""); }],
+  notes: ["note", "Notes", tools("memory")],
+  dash: ["battery", "Dashboard", () => navBtn("dashView").click()]
+};
+const DEFAULT_TILES = { native: ["expense", "scan", "otp", "remind", "image", "torch"], web: ["expense", "chat", "remind", "image", "notes", "dash"] };
+function myTiles(native){
+  const avail = k => TILES[k] && (native || !TILES[k][3]);
+  const saved = (S.homeTiles || []).filter(avail);
+  return (saved.length ? saved : DEFAULT_TILES[native ? "native" : "web"]).slice(0, 6);
+}
+function ring(pct){
+  const p = Math.max(0, Math.min(1, pct)), c = 2 * Math.PI * 17, col = pct >= 1 ? "var(--bad)" : pct >= .8 ? "var(--warn)" : "var(--ok)";
+  return `<svg viewBox="0 0 40 40" width="46" height="46" role="img" aria-label="${Math.round(pct * 100)}% of budget used"><circle cx="20" cy="20" r="17" fill="none" stroke="var(--panel2)" stroke-width="5"/>
+    <circle cx="20" cy="20" r="17" fill="none" stroke="${col}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(p * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 20 20)"/>
+    <text x="20" y="24" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">${Math.round(pct * 100)}%</text></svg>`;
+}
+function homeNudges(x, native){
+  const h = new Date().getHours(), out = [];
+  if (x && h >= 18 && !x.loggedToday) out.push(["🌙", "Nothing logged today. Add today's spends?", "Add expense", () => HunterExpenses.add()]);
+  if (x && x.suggestionsToReview) out.push(["📩", `${x.suggestionsToReview} spend${x.suggestionsToReview > 1 ? "s" : ""} from Gmail/SMS to review`, "Review", () => HunterExpenses.open("suggest")]);
+  if (x && x.recurringToReview) out.push(["🔁", `${x.recurringToReview} possible monthly payment${x.recurringToReview > 1 ? "s" : ""} need your OK`, "Review", () => HunterExpenses.open("recurring")]);
+  if (x && h < 12 && x.bills.some(b => b.today)) out.push(["🧾", "A bill is due today", "See", () => HunterExpenses.open("recurring")]);
+  return out.slice(0, 2);
+}
+function homeProblems(native){
+  const cloud = ["groq", "gemini", "openrouter"].some(p => PROV[p].ready()), lap = PROV.anythingllm.ready() || PROV.ollama.ready(), out = [];
+  if (!cloud && !lap) out.push(["bad", "No AI connected · tap to set up", () => navBtn("setView").click()]);
+  if (lap && laptopOnline === false) out.push(["warn", "Laptop offline" + (cloud ? " · using cloud" : ""), () => { paintStatus && paintStatus(); toast("Checking the laptop…"); }]);
+  if (homeBattery && homeBattery.percent <= 20 && !homeBattery.charging) out.push(["warn", `Battery ${homeBattery.percent}%`, null]);
+  return out;
 }
 function renderHome(){
   const H = document.getElementById("homeView");
-  const brain = S.mode === "auto" ? "Auto" : PROV[S.mode].name;
-  const ready = ["groq", "gemini", "openrouter"].filter(p => PROV[p].ready()).map(p => PROV[p].name);
   const native = typeof NATIVE !== "undefined" && NATIVE;
-  const due = tasks.filter(t => !t.done).sort((a, b) => (a.due || 9e15) - (b.due || 9e15)).slice(0, 3);
-  const lastA = [...chat].reverse().find(m => m.role === "assistant" && m.content);
-  const actions = native
-    ? [["otp", "Latest OTP", () => runCmd("show my otp")], ["sms", "Last SMS", () => runCmd("show last 3 sms")], ["image", "Create image", () => { navBtn("toolsView").click(); openPanel("image"); }],
-       ["bell", "Remind me", () => goChat("remind me to ")], ["excel", "Excel macro", () => { S.workMode = "vba"; saveS(); goChat(""); }], ["torch", "Torch", () => runCmd(document.body.dataset.torch === "on" ? (document.body.dataset.torch = "off", "torch off") : (document.body.dataset.torch = "on", "torch on"))]]
-    : [["chat", "New chat", () => goChat("")], ["image", "Create image", () => { navBtn("toolsView").click(); openPanel("image"); }], ["bell", "Remind me", () => goChat("remind me to ")],
-       ["excel", "Excel macro", () => { S.workMode = "vba"; saveS(); goChat(""); }], ["note", "Notes", () => { navBtn("toolsView").click(); openPanel("memory"); }], ["battery", "Dashboard", () => navBtn("dashView").click()]];
-  const fmt = d => { const x = new Date(d), today = new Date().toDateString() === x.toDateString();
-    return (today ? "" : x.toLocaleDateString([], { day: "numeric", month: "short" }) + " ") + x.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+  const x = window.HunterExpenses && HunterExpenses.daySummary ? HunterExpenses.daySummary() : null;
+  const end = new Date(); end.setHours(23, 59, 59, 999);
+  const open = tasks.filter(t => !t.done).sort((a, b) => (a.due || 9e15) - (b.due || 9e15));
+  const todayN = open.filter(t => t.due && t.due <= end.getTime()).length;
+  const tiles = myTiles(native), probs = homeProblems(native), nudges = homeNudges(x, native);
+  const h = new Date().getHours(), part = h < 12 ? "morning" : h < 17 ? "day" : "evening";
+  const fmt = d => { const t = new Date(d), day0 = new Date(); day0.setHours(0, 0, 0, 0);
+    const diff = Math.floor((new Date(t).setHours(0, 0, 0, 0) - day0) / 864e5), time = t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return diff < 0 ? "Overdue" : diff === 0 ? "Today " + time : diff === 1 ? "Tomorrow " + time : t.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }); };
+  const max7 = x ? Math.max(1, ...x.week7.map(d => d.amount)) : 1;
   H.innerHTML = `
-    <div class="hero">
-      <button id="homeScope" aria-label="Tap to talk"><canvas id="homeCanvas"></canvas></button>
-      <div class="greet">${greeting()}</div>
-      <div class="status">
-        <span><i class="dot ${ready.length ? "ok" : "warn"}"></i>${esc(brain)}${ready.length ? " · " + esc(ready[0]) + " ready" : " · no cloud key"}</span>
-        <span><i class="dot ${laptopOnline ? "ok" : laptopOnline === false ? "bad" : ""}"></i>Laptop ${laptopOnline ? "online" : laptopOnline === false ? "offline" : "not set"}</span>
-        ${homeBattery ? `<span><i class="dot ${homeBattery.percent > 20 ? "ok" : "warn"}"></i>${homeBattery.percent}%${homeBattery.charging ? " charging" : ""}</span>` : ""}
-      </div>
+    <div class="h2-top">
+      <div><div class="greet h2-greet">${greeting()}</div><div class="sub">${new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</div></div>
+      <button class="h2-orb" id="homeScope" aria-label="Talk to HUNTER"><canvas id="homeCanvas"></canvas></button>
     </div>
-    ${window.hunterUpdate ? `<button class="card" id="updBanner" style="width:100%;text-align:left;color:var(--text);border-color:var(--brand);display:flex;gap:12px;align-items:center;margin-bottom:12px">
+    ${probs.length ? `<div class="status h2-probs">${probs.map(([c, t], i) => `<button data-prob="${i}"><i class="dot ${c}"></i>${esc(t)}</button>`).join("")}</div>` : ""}
+    ${window.hunterUpdate ? `<button class="card" id="updBanner" style="width:100%;text-align:left;color:var(--text);border-color:var(--brand);display:flex;gap:12px;align-items:center;margin-top:12px">
       <span style="font-size:22px" aria-hidden="true">⬆️</span><span style="flex:1"><b>Update ready: build ${window.hunterUpdate.build}</b><br><span class="sub">You have build ${window.hunterUpdate.mine}. Tap to download, then install it over this app. Your data stays.</span></span></button>` : ""}
-    <div class="qgrid">${actions.map(([ic, l], i) => `<button class="qa" data-qa="${i}"><span class="ic">${svg(ICON[ic])}</span>${l}</button>`).join("")}</div>
-    ${dayCard(due)}
-    <div class="section-title">Up next</div>
-    <div class="card upnext">${due.length ? due.map(t => `<div class="it"><span class="when">${t.due ? fmt(t.due) : "Anytime"}</span><span>${esc(t.text)}</span></div>`).join("")
-      : '<div class="sub">Nothing scheduled. Tap the mic and say "remind me to…"</div>'}</div>
-    ${lastA ? `<div class="section-title">Last reply</div><button class="card" id="lastReply" style="width:100%;text-align:left;color:var(--text)"><div class="sub" style="margin-bottom:4px">${lastA.provider ? esc(PROV[lastA.provider].name) : "HUNTER"}</div>${esc(plain(lastA.content).slice(0, 140))}${plain(lastA.content).length > 140 ? "…" : ""}</button>` : ""}`;
-  document.getElementById("homeScope").onclick = () => document.getElementById("fab").click();
-  H.querySelectorAll("[data-qa]").forEach(b => b.onclick = () => actions[+b.dataset.qa][2]());
-  const lr = document.getElementById("lastReply"); if (lr) lr.onclick = () => navBtn("chatView").click();
-  const dc = document.getElementById("dayCard"); if (dc) dc.onclick = () => HunterExpenses.open("home");
-  const ub = document.getElementById("updBanner"); if (ub) ub.onclick = () => hp("openUrl", { url: window.hunterUpdate.url }).catch(e => toast(e.message));
+    <form class="h2-ask" id="homeAsk"><label for="homeAskIn" class="vh">Log an expense or ask HUNTER</label>
+      <input id="homeAskIn" autocomplete="off" placeholder="“lunch 220” or ask anything…" enterkeyhint="send">
+      <button type="button" class="h2-mic" id="homeMic" aria-label="Speak">${svg('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>')}</button></form>
+    ${nudges.map(([i, t, b], k) => `<div class="h2-nudge"><span aria-hidden="true">${i}</span><span style="flex:1">${esc(t)}</span><button class="chipb" data-nudge="${k}">${esc(b)}</button></div>`).join("")}
+    <div class="section-title">Your ${part}</div>
+    <div class="card h2-day">
+      ${x ? `<button class="h2-money" id="dayMoney" aria-label="Open Expenses">
+          <span class="h2-fig"><span class="k">Today</span><b>${x.inr(x.today)}</b></span>
+          <span class="h2-fig"><span class="k">This week</span><b>${x.inrShort(x.week)}</b></span>
+          ${x.budget ? `<span class="h2-fig h2-ring">${ring(x.budget.pct)}<span class="k">${x.budget.left >= 0 ? x.inrShort(x.budget.left) + " left" : x.inrShort(-x.budget.left) + " over"}</span></span>`
+                     : `<span class="h2-fig"><span class="k">This month</span><b>${x.inrShort(x.month)}</b></span>`}
+        </button>
+        <div class="h2-bars" role="img" aria-label="Spending over the last 7 days">${x.week7.map(d => `<span title="${esc(d.full)}: ${x.inr(d.amount)}"><i style="height:${Math.max(3, d.amount / max7 * 100)}%" class="${d.today ? "t" : ""}"></i><small>${d.label}</small></span>`).join("")}</div>
+        <div class="sub" style="margin-top:-4px">Last 7 days ${x.inr(x.week7.reduce((a, d) => a + d.amount, 0))} · about ${x.inr(Math.round(x.week7.reduce((a, d) => a + d.amount, 0) / 700) * 100)} a day</div>` : ""}
+      <div class="h2-tasks">
+        <div class="h2-sub">${todayN ? `${todayN} task${todayN > 1 ? "s" : ""} due today` : open.length ? "Coming up" : "No tasks"}</div>
+        ${open.slice(0, 3).map(t => `<label class="h2-task"><input type="checkbox" data-hdone="${esc(t.id)}"><span>${esc(t.text)}</span>${t.due ? `<span class="when">${fmt(t.due)}</span>` : ""}</label>`).join("")
+          || '<div class="sub">Say "remind me to…" to add one.</div>'}
+        ${open.length > 3 ? `<button class="chipb" data-goto="tasks">+${open.length - 3} more</button>` : ""}
+      </div>
+      ${x && x.bills.length ? `<div class="h2-tasks">${x.bills.map(b => `<div class="h2-bill"><span aria-hidden="true">🔁</span><span style="flex:1">${esc(b.description)} · due ${b.today ? "today" : "tomorrow"}</span><b>${x.inr(b.amount)}</b></div>`).join("")}</div>` : ""}
+    </div>
+    <div class="section-title" style="display:flex;justify-content:space-between;align-items:center">Quick actions <button class="chipb" id="editTiles">Edit</button></div>
+    <div class="qgrid">${tiles.map(k => `<button class="qa" data-tile="${k}"><span class="ic">${svg(ICON[TILES[k][0]])}</span>${TILES[k][1]}</button>`).join("")}</div>
+    ${x && x.recent.length ? `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center">Recent spends <button class="chipb" id="allSpends">All</button></div>
+      <div class="card">${x.recent.map(r => `<button class="h2-rec" data-rec="${esc(r.id)}"><span aria-hidden="true">${r.icon}</span><span style="flex:1">${esc(r.description)}<br><small>${x.fmtDay(r.at)} ${x.fmtTime(r.at)}</small></span><b>${x.inr(r.amount)}</b></button>`).join("")}</div>` : ""}`;
+  const $h = s => H.querySelector(s);
+  $h("#homeScope").onclick = $h("#homeMic").onclick = () => document.getElementById("fab").click();
+  $h("#homeAsk").onsubmit = ev => { ev.preventDefault(); const t = $h("#homeAskIn").value.trim(); if (t) runCmd(t); };
+  H.querySelectorAll("[data-prob]").forEach(b => { const f = probs[+b.dataset.prob][2]; if (f) b.onclick = f; else b.disabled = true; });
+  H.querySelectorAll("[data-nudge]").forEach(b => b.onclick = () => nudges[+b.dataset.nudge][3]());
+  H.querySelectorAll("[data-tile]").forEach(b => b.onclick = () => TILES[b.dataset.tile][2]());
+  H.querySelectorAll("[data-hdone]").forEach(c => c.onchange = () => { const t = tasks.find(y => y.id === c.dataset.hdone); if (t){ t.done = true; saveTasks(); toast("Done: " + t.text); setTimeout(renderHome, 400); } });
+  H.querySelectorAll("[data-rec]").forEach(b => b.onclick = () => HunterExpenses.openExpense(b.dataset.rec));
+  H.querySelectorAll("[data-goto]").forEach(b => b.onclick = tools("tasks"));
+  const dm = $h("#dayMoney"); if (dm) dm.onclick = () => HunterExpenses.open("home");
+  const as = $h("#allSpends"); if (as) as.onclick = () => HunterExpenses.open("ledger");
+  $h("#editTiles").onclick = () => editTiles(native);
+  const ub = $h("#updBanner"); if (ub) ub.onclick = () => hp("openUrl", { url: window.hunterUpdate.url }).catch(e => toast(e.message));
   if (native && !homeBattery) hp("battery").then(b => { homeBattery = b; if (document.getElementById("homeView").classList.contains("active")) renderHome(); }).catch(() => {});
+}
+function editTiles(native){
+  const keys = Object.keys(TILES).filter(k => native || !TILES[k][3]);
+  let pick = myTiles(native).slice();
+  const d = document.createElement("div"); d.className = "xp-sheet"; d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Choose quick actions");
+  const draw = () => {
+    d.innerHTML = `<div><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Quick actions</h3><button class="chipb" data-x aria-label="Close">✕</button></div>
+      <div class="sub" style="margin:6px 0 10px">Pick up to 6, in the order you tap them. ${pick.length}/6 chosen.</div>
+      <div class="xp-chips">${keys.map(k => `<button class="chipb ${pick.includes(k) ? "on" : ""}" data-k="${k}">${pick.includes(k) ? pick.indexOf(k) + 1 + ". " : ""}${TILES[k][1]}</button>`).join("")}</div>
+      <div class="inline" style="margin-top:14px"><button class="btn primary" data-save>Save</button><button class="btn" data-reset>Reset</button></div></div>`;
+    d.querySelector("[data-x]").onclick = () => d.remove();
+    d.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const k = b.dataset.k; if (!pick.includes(k) && pick.length >= 6) return toast("6 chosen. Tap one to remove it first."); pick = pick.includes(k) ? pick.filter(y => y !== k) : pick.concat(k); draw(); });
+    d.querySelector("[data-save]").onclick = () => { if (!pick.length) return toast("Pick at least one"); S.homeTiles = pick; saveS(); d.remove(); renderHome(); toast("Quick actions saved"); };
+    d.querySelector("[data-reset]").onclick = () => { S.homeTiles = []; saveS(); d.remove(); renderHome(); };
+  };
+  draw(); d.onclick = ev => { if (ev.target === d) d.remove(); }; document.body.appendChild(d);
 }
 navBtn("homeView").addEventListener("click", () => { homeBattery = null; renderHome(); });
 let lastLap = laptopOnline;
