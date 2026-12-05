@@ -142,15 +142,26 @@ async function saveExpense(fields, existing){
   await put("expenses", e);
   const i = EXP.findIndex(x => x.expense_id === e.expense_id); if (i >= 0) EXP[i] = e; else EXP.push(e);
   if (e.source !== "recurring" && norm(e.description)) learn(e.description, e.category_id);
-  changed(); checkBudgets(e);
+  changed(); checkBudgets(e); toN8n(e);
   return e;
+}
+/* optional copy to your own n8n (Settings → n8n Cloud → "Copy my spends to n8n"); fire-and-forget */
+function toN8n(e){
+  try {
+    const c = typeof S !== "undefined" && S.n8n; if (!c || !c.syncSpends || !c.url || !c.key) return;
+    const cat = catOf(e.category_id);
+    fetch(c.url.replace(/\/+$/,"") + "/hunter-spends", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Hunter-Key": c.key },
+      body: JSON.stringify({ expense_id: e.expense_id, amount: e.amount, category: cat.category_name, description: e.description || "",
+        source: e.source || "", spent_at: new Date(e.transaction_datetime).toISOString(), deleted: !!e.is_deleted }) }).catch(() => {});
+  } catch {}
 }
 async function deleteExpense(e){
   const d = Object.assign({}, e, { is_deleted: true, updated_at: Date.now(), version: (e.version || 0) + 1, sync_status: "pending" });
   await put("expenses", d);
   const i = EXP.findIndex(x => x.expense_id === e.expense_id); if (i >= 0) EXP[i] = d;
   for (const rid of e.receipt_ids || []) { const r = await getOne("receipts", rid); if (r) await put("receipts", Object.assign(r, { is_deleted: true, blob: null, updated_at: Date.now(), sync_status: "pending" })); }
-  changed();
+  changed(); toN8n(d);
 }
 let changeT = null;
 function changed(){ clearTimeout(changeT); changeT = setTimeout(() => { pushWidget(); if (window.HunterSync) HunterSync.soon(); }, 1500); }

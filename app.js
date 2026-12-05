@@ -6,7 +6,8 @@ const LS = {
 };
 const DEFAULTS = {
   mode: "auto",
-  order: ["anythingllm","ollama","groq","gemini","openrouter"],
+  order: ["n8n","anythingllm","ollama","groq","gemini","openrouter"],
+  n8n: { url: "https://hrvs.app.n8n.cloud/webhook", key: "", model: "hunter", syncSpends: false },
   anythingllm: { url: "", key: "", model: "hunter-lab" },
   ollama: { url: "", model: "qwen3:4b" },
   groq: { key: "", model: "openai/gpt-oss-120b" },
@@ -15,9 +16,10 @@ const DEFAULTS = {
   voiceLang: "en-IN", voiceLoop: false, speakChat: false, rate: 1
 };
 const S = Object.assign(structuredClone(DEFAULTS), LS.get("hunter.settings", {}));
-const ALLP = ["anythingllm","ollama","groq","gemini","openrouter"];
+const ALLP = ["n8n","anythingllm","ollama","groq","gemini","openrouter"];
 for (const p of ALLP) S[p] = Object.assign({}, DEFAULTS[p], S[p] || {});
 if (!S.order.includes("anythingllm")){ S.order.unshift("anythingllm"); LS.set("hunter.settings", S); }
+if (!S.order.includes("n8n")){ S.order.unshift("n8n"); LS.set("hunter.settings", S); }
 const saveS = () => LS.set("hunter.settings", S);
 /* one-tap setup: #setup=<base64 JSON> (the hash never leaves the phone) */
 (function importFromHash(){
@@ -64,6 +66,7 @@ async function withTimeout(promiseFn, ms){
 
 /* ============ providers ============ */
 const PROV = {
+  n8n: { name:"n8n Cloud (HUNTER)", n8n:true, ready:()=>!!S.n8n.url && !!S.n8n.key },
   anythingllm: { name:"Laptop (AnythingLLM)", alm:true, laptop:true, ready:()=>!!S.anythingllm.url && !!S.anythingllm.key && !!S.anythingllm.model },
   ollama: { name:"Laptop (Ollama)", laptop:true, ready:()=>!!S.ollama.url && !!S.ollama.model,
     url:()=>S.ollama.url.replace(/\/+$/,"")+"/v1/chat/completions", headers:()=>({}) },
@@ -105,6 +108,18 @@ async function streamGemini(messages, onTok, signal){
     const parts = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || [];
     for (const pt of parts) if (pt.text && !pt.thought) onTok(pt.text);
   });
+}
+/* n8n Cloud: one JSON reply from the HUNTER Agent API (tasks, notes, reminders and memory live in n8n) */
+const n8nBase = () => S.n8n.url.replace(/\/+$/,"");
+async function askN8n(messages, onTok, signal){
+  const last = messages.filter(m=>m.role==="user").pop();
+  const res = await fetch(n8nBase()+"/hunter-chat", { method:"POST", signal,
+    headers:{ "Content-Type":"application/json", "X-Hunter-Key": S.n8n.key },
+    body: JSON.stringify({ message: last.content, sessionId: "hunter-app" }) });
+  if (!res.ok) throw await apiError(res);
+  const j = await res.json().catch(()=>({}));
+  if (!j.reply) throw new Error("n8n gave no reply");
+  onTok(String(j.reply));
 }
 const almBase = () => S.anythingllm.url.replace(/\/+$/,"");
 async function streamALM(messages, onTok, signal){
@@ -192,7 +207,8 @@ async function ask(text, opts = {}){
       currentAbort = new AbortController();
       const kill = setTimeout(()=>currentAbort.abort(), 90000);
       const onTok = tok => { msg.content += tok; paintMsg(el, msg, true); };
-      if (PROV[p].alm) await streamALM(history, onTok, currentAbort.signal);
+      if (PROV[p].n8n) await askN8n(history, onTok, currentAbort.signal);
+      else if (PROV[p].alm) await streamALM(history, onTok, currentAbort.signal);
       else if (PROV[p].gemini) await streamGemini(history, onTok, currentAbort.signal);
       else await streamOpenAI(p, history, onTok, currentAbort.signal);
       clearTimeout(kill);
@@ -372,7 +388,7 @@ function refreshDash(){
 }
 $("#dRefresh").onclick = async () => {
   await pingLaptop();
-  for (const p of ["anythingllm","groq","gemini","openrouter"]) if (PROV[p].ready()) await testProvider(p, null);
+  for (const p of ["n8n","anythingllm","groq","gemini","openrouter"]) if (PROV[p].ready()) await testProvider(p, null);
   refreshDash(); toast("Checked");
 };
 
@@ -391,6 +407,7 @@ function bindSettings(){
     card.querySelector('[data-act="test"]').onclick = () => testProvider(p, card.querySelector(".res"));
     card.querySelector('[data-act="models"]').onclick = () => fetchModels(p, card.querySelector(".res"));
   });
+  const ss = $("#sSyncSpends"); if (ss){ ss.checked = !!S.n8n.syncSpends; ss.onchange = e => { S.n8n.syncSpends = e.target.checked; saveS(); toast(e.target.checked ? "Spends will copy to n8n" : "Spends stay on this phone"); }; }
   $("#vLang").value = S.voiceLang; $("#vLang").onchange = e => { S.voiceLang = e.target.value; saveS(); };
   $("#vLoop").checked = S.voiceLoop; $("#vLoop").onchange = e => { S.voiceLoop = e.target.checked; saveS(); };
   $("#sSpeakChat").checked = S.speakChat; $("#sSpeakChat").onchange = e => { S.speakChat = e.target.checked; saveS(); };
@@ -472,7 +489,7 @@ async function testProvider(p, resEl){
   const t0 = performance.now(); let out = "";
   try{
     const msgs = [{role:"system",content:"Reply with one short word."},{role:"user",content:"Say ready."}];
-    await withTimeout(sig => PROV[p].alm ? streamALM(msgs, t=>out+=t, sig) : PROV[p].gemini ? streamGemini(msgs, t=>out+=t, sig) : streamOpenAI(p, msgs, t=>out+=t, sig), 30000);
+    await withTimeout(sig => PROV[p].n8n ? askN8n(msgs, t=>out+=t, sig) : PROV[p].alm ? streamALM(msgs, t=>out+=t, sig) : PROV[p].gemini ? streamGemini(msgs, t=>out+=t, sig) : streamOpenAI(p, msgs, t=>out+=t, sig), 30000);
     const ms = Math.round(performance.now()-t0);
     const pr = stats.prov[p] = stats.prov[p] || {}; pr.ok = Date.now(); pr.ms = ms; pr.err = null; saveStats();
     say("✓ Works ("+(ms/1000).toFixed(1)+"s): "+stripThink(out).slice(0,40), true);
@@ -488,6 +505,7 @@ async function fetchModels(p, resEl){
   resEl.style.color = "var(--muted)"; resEl.textContent = "Loading models…";
   try{
     let ids = [];
+    if (p === "n8n"){ ids = ["hunter"]; }
     if (p === "anythingllm"){ const r = await fetch(almBase()+"/api/v1/workspaces",{headers:{Authorization:"Bearer "+S.anythingllm.key}}); if (!r.ok) throw await apiError(r); const j = await r.json(); ids = j.workspaces.map(w=>w.slug); }
     if (p === "ollama"){ const j = await (await fetch(S.ollama.url.replace(/\/+$/,"")+"/api/tags")).json(); ids = j.models.map(m=>m.name); }
     if (p === "groq"){ const j = await (await fetch("https://api.groq.com/openai/v1/models",{headers:{Authorization:"Bearer "+S.groq.key}})).json(); ids = j.data.map(m=>m.id); }
@@ -503,6 +521,7 @@ async function fetchModels(p, resEl){
 /* ============ edit an AI provider from the Dashboard (fingerprint / PIN first) ============ */
 let keysUnlockedAt = 0;
 const PFIELDS = {
+  n8n: [["url","n8n webhook base","https://hrvs.app.n8n.cloud/webhook"],["key","HUNTER secret key","the secret you put in n8n (Header Auth)"]],
   anythingllm: [["url","Tailscale HTTPS address (port 8443)","https://your-laptop.tailxxxx.ts.net:8443"],["key","API key","AnythingLLM → Settings → Developer API"],["model","Workspace","hunter-lab"]],
   ollama: [["url","Laptop address","http://your-laptop:11434"],["model","Model","qwen3:4b"]],
   groq: [["key","API key","from console.groq.com/keys"],["model","Model","openai/gpt-oss-120b"]],

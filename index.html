@@ -277,6 +277,7 @@ input[type=range]{accent-color:var(--brand);padding:0}
       <h3>Brain mode</h3>
       <select id="sMode">
         <option value="auto">Auto — laptop first, then free cloud</option>
+        <option value="n8n">n8n Cloud only (HUNTER)</option>
         <option value="anythingllm">Laptop · AnythingLLM workspace</option>
         <option value="ollama">Laptop only (Ollama)</option>
         <option value="groq">Groq only</option>
@@ -284,7 +285,19 @@ input[type=range]{accent-color:var(--brand);padding:0}
         <option value="openrouter">OpenRouter only</option>
       </select>
       <label>Auto order (comma separated)</label>
-      <input id="sOrder" placeholder="anythingllm,ollama,groq,gemini,openrouter">
+      <input id="sOrder" placeholder="n8n,anythingllm,ollama,groq,gemini,openrouter">
+    </div>
+
+    <div class="card" style="margin-top:10px" data-p="n8n">
+      <h3>n8n Cloud · HUNTER brain</h3>
+      <label>Webhook base</label>
+      <input data-k="url" placeholder="https://hrvs.app.n8n.cloud/webhook">
+      <label>HUNTER secret key</label>
+      <input data-k="key" type="password" placeholder="the secret you saved in n8n">
+      <div class="inline"><button class="btn" data-act="test">Test</button><button class="btn" data-act="models" hidden>Fetch models</button></div>
+      <label class="inline" style="margin-top:8px"><input type="checkbox" id="sSyncSpends"> Copy my spends to n8n</label>
+      <div class="hint">Tasks, notes, reminders (Telegram) and memory live in your n8n. Spends copy only if you tick the box: they leave the phone unencrypted to your n8n account.</div>
+      <div class="res"></div>
     </div>
 
     <div class="card" style="margin-top:10px" data-p="anythingllm">
