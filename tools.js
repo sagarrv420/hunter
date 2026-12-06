@@ -98,7 +98,7 @@ window.clearAttachment = () => setAttachment(null);
 
 async function readPdfText(file){
   await loadScript(PDF_SRC); pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER;
-  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;   // isEvalSupported off: blocks CVE-2024-4367 (code in a booby-trapped PDF), security check 2026-12-06
   let out = "";
   for (let i = 1; i <= Math.min(pdf.numPages, 40); i++){
     const pg = await pdf.getPage(i); const tc = await pg.getTextContent();

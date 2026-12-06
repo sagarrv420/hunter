@@ -251,11 +251,22 @@ S.gmail = S.gmail || [];
 const mailCacheKey = a => "hunter.mail2." + a;   // v2: re-read once with the card-bill / CRED / own-transfer rules
 try { Object.keys(localStorage).filter(k => k.startsWith("hunter.mail.")).forEach(k => localStorage.removeItem(k)); } catch (e) {}
 let smsTx = [], status = { loading: false, msg: "", errors: [] }, LEDGER = [], lastLists = [];
+/* The private key goes in the request body (POST), not the web address, so it never lands in logs or history
+   (security check, 2026-12-06). A Gmail link script not yet updated has no POST handler: then use the old way once. */
+async function gmailFetch(u, k, since){
+  try {
+    const r = await fetch(u, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ key: k, since: since }), credentials: "omit" });
+    const j = JSON.parse(await r.text());
+    if (j && typeof j.ok === "boolean") return j;
+  } catch (e) {}
+  return (await fetch(u + "?key=" + encodeURIComponent(k) + "&since=" + since, { credentials: "omit" })).json();
+}
 async function syncMail(acc){
   const c = LS.get(mailCacheKey(acc.a), { last: 0, tx: [] });
   let since = c.last || 0, rounds = 0;
   while (rounds++ < 4){
-    const r = await (await fetch(acc.u + "?key=" + encodeURIComponent(acc.k) + "&since=" + since)).json();
+    const r = await gmailFetch(acc.u, acc.k, since);
     if (!r.ok) throw new Error(r.error || "Gmail link error");
     const map = new Map(c.tx.map(t => [t.id, t]));
     for (const m of r.items){ const t = parseMail(m); if (t) map.set(t.id, t); }
@@ -453,7 +464,7 @@ function paintSettings(){
       const j = JSON.parse(atob(raw.replace(/-/g, "+").replace(/_/g, "/")));
       if (!j.u || !j.k || !j.a) throw new Error("code is incomplete");
       res.style.color = "var(--muted)"; res.textContent = "Checking " + j.a + "…";
-      const r = await (await fetch(j.u + "?key=" + encodeURIComponent(j.k) + "&since=" + (Date.now() - 2 * DAY))).json();
+      const r = await gmailFetch(j.u, j.k, Date.now() - 2 * DAY);
       if (!r.ok) throw new Error(r.error);
       S.gmail = S.gmail.filter(g => g.a !== j.a).concat([{ u: j.u, k: j.k, a: j.a }]); saveS();
       res.style.color = "var(--ok)"; res.textContent = "✓ Connected " + j.a + ". Reading 6 months of emails (first time takes 1–3 minutes)…";
