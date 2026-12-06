@@ -9,14 +9,9 @@ var DAYS = 190;          // about 6 months
 var MAX_MSGS = 1500;     // safety limit per request
 
 function doGet(e) {
-  var props = PropertiesService.getScriptProperties();
-  var key = props.getProperty('KEY');
-  if (!key) {
-    key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 40);
-    props.setProperty('KEY', key);
-  }
+  var key = keyOf();
   var q = (e && e.parameter) || {};
-  if (q.key) {
+  if (q.key) {                      // old HUNTER versions: key in the web address. Kept so they keep working.
     if (q.key !== key) return json({ ok: false, error: 'bad_key' });
     return json(fetchTx(Number(q.since) || 0));
   }
@@ -36,6 +31,20 @@ function doGet(e) {
     '<p style="color:#666">Keep this code private. It lets your HUNTER app read your transaction emails.</p></div>';
   return HtmlService.createHtmlOutput(html).setTitle('HUNTER Gmail link')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+/** HUNTER sends the key in the request body (POST) so it never sits in a web address or log (security check, 2026-12-06). */
+function doPost(e) {
+  var req;
+  try { req = JSON.parse(e.postData.contents); } catch (x) { return json({ ok: false, error: 'bad_request' }); }
+  if (!req || typeof req.key !== 'string' || req.key !== keyOf()) return json({ ok: false, error: 'bad_key' });
+  return json(fetchTx(Number(req.since) || 0));
+}
+
+function keyOf() {
+  var props = PropertiesService.getScriptProperties(), key = props.getProperty('KEY');
+  if (!key) { key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 40); props.setProperty('KEY', key); }
+  return key;
 }
 
 function fetchTx(since) {
