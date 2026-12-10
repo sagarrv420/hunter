@@ -380,3 +380,39 @@ function renderSuggest(){
   });
 }
 renderSuggest();
+
+/* Automations · n8n card on the Dashboard: status light, Open n8n, workflow list (Hunter, 2026-12-10) */
+(function(){
+  const WF = [
+    ["rfoWFeTusUPyd58X", "HUNTER brain", "Answers your chat: tasks, notes, memory"],
+    ["Y3Eon9SZdoKNrGDr", "Telegram chat", "Talk to HUNTER from the Telegram bot, /img for pictures"],
+    ["Ph8Ev8ZjBIrk9UMC", "Reminders", "Sends your task reminders on Telegram"],
+    ["YN0OUUJ8iQyUGJvG", "Spends sync", "Copies your spends from the app into n8n"]
+  ];
+  const root = () => String((S.n8n && S.n8n.url) || "").replace(/\/+$/, "").replace(/\/webhook$/, "");
+  const isDesktop = () => !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  const editorBase = () => (isDesktop() ? "http://localhost:5678" : root());
+  const open = path => { const b = editorBase(); if (!b) return toast("Set the n8n address in Settings first"); window.open(b + path, "_blank", "noopener"); };
+  const list = document.getElementById("nList");
+  if (!list) return;
+  list.innerHTML = WF.map(w => '<div class="p" data-wf="' + w[0] + '" style="cursor:pointer"><div class="n"><b>' + w[1] + '</b><div class="sub">' + w[2] + '</div></div><span class="sub">Open ›</span></div>').join("");
+  list.querySelectorAll("[data-wf]").forEach(r => r.onclick = () => open("/workflow/" + r.dataset.wf));
+  document.getElementById("nOpen").onclick = () => open("/home/workflows");
+  async function check(){
+    const dot = document.getElementById("nDot"), st = document.getElementById("nState"), sub = document.getElementById("nSub"), r = root();
+    if (!r){ dot.className = "dot"; st.textContent = "Not set up"; sub.textContent = "Add your n8n address in Settings"; return; }
+    dot.className = "dot"; st.textContent = "Checking…"; sub.textContent = "";
+    try {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 6000);
+      const res = await fetch(r + "/webhook/hunter-ping", { signal: ctl.signal, headers: { "ngrok-skip-browser-warning": "1" } });
+      clearTimeout(t); const j = await res.json();
+      if (!j.ok) throw new Error("bad");
+      dot.className = "dot ok"; st.textContent = "n8n is running"; sub.textContent = "Your automations are working";
+    } catch (e) {
+      dot.className = "dot bad"; st.textContent = "n8n is not reachable"; sub.textContent = "Check the laptop is on and the n8n and ngrok windows are open";
+    }
+  }
+  document.getElementById("nCheck").onclick = check;
+  const nav = document.querySelector('nav button[data-v="dashView"]'); if (nav) nav.addEventListener("click", check);
+  check();
+})();
