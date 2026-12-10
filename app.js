@@ -114,7 +114,7 @@ const n8nBase = () => S.n8n.url.replace(/\/+$/,"");
 async function askN8n(messages, onTok, signal){
   const last = messages.filter(m=>m.role==="user").pop();
   const res = await fetch(n8nBase()+"/hunter-chat", { method:"POST", signal,
-    headers:{ "Content-Type":"application/json", "X-Hunter-Key": S.n8n.key },
+    headers:{ "Content-Type":"application/json", "X-Hunter-Key": S.n8n.key, "ngrok-skip-browser-warning": "1" },
     body: JSON.stringify({ message: last.content, sessionId: "hunter-app" }) });
   if (!res.ok) throw await apiError(res);
   const j = await res.json().catch(()=>({}));

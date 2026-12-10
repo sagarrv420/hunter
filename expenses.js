@@ -151,7 +151,7 @@ function toN8n(e){
     const c = typeof S !== "undefined" && S.n8n; if (!c || !c.syncSpends || !c.url || !c.key) return;
     const cat = catOf(e.category_id);
     fetch(c.url.replace(/\/+$/,"") + "/hunter-spends", { method: "POST",
-      headers: { "Content-Type": "application/json", "X-Hunter-Key": c.key },
+      headers: { "Content-Type": "application/json", "X-Hunter-Key": c.key, "ngrok-skip-browser-warning": "1" },
       body: JSON.stringify({ expense_id: e.expense_id, amount: e.amount, category: cat.category_name, description: e.description || "",
         source: e.source || "", spent_at: new Date(e.transaction_datetime).toISOString(), deleted: !!e.is_deleted }) }).catch(() => {});
   } catch {}
