@@ -66,7 +66,7 @@ async function withTimeout(promiseFn, ms){
 
 /* ============ providers ============ */
 const PROV = {
-  n8n: { name:"n8n (HUNTER)", n8n:true, ready:()=>!!S.n8n.url && !!S.n8n.key },
+  n8n: { name:"HUNTER Cloud", n8n:true, ready:()=>!!S.n8n.url && !!S.n8n.key },
   anythingllm: { name:"Laptop (AnythingLLM)", alm:true, laptop:true, ready:()=>!!S.anythingllm.url && !!S.anythingllm.key && !!S.anythingllm.model },
   ollama: { name:"Laptop (Ollama)", laptop:true, ready:()=>!!S.ollama.url && !!S.ollama.model,
     url:()=>S.ollama.url.replace(/\/+$/,"")+"/v1/chat/completions", headers:()=>({}) },
@@ -109,7 +109,8 @@ async function streamGemini(messages, onTok, signal){
     for (const pt of parts) if (pt.text && !pt.thought) onTok(pt.text);
   });
 }
-/* n8n: one JSON reply from the HUNTER Agent API (tasks, notes, reminders and memory live in n8n) */
+/* HUNTER Cloud (Cloudflare Worker, repo hunter-cloud): one JSON reply; tasks, notes, reminders and memory live there.
+   The setting is still stored as "n8n" so saved addresses and keys keep working. */
 const n8nBase = () => S.n8n.url.replace(/\/+$/,"");
 async function askN8n(messages, onTok, signal){
   const last = messages.filter(m=>m.role==="user").pop();
@@ -118,7 +119,7 @@ async function askN8n(messages, onTok, signal){
     body: JSON.stringify({ message: last.content, sessionId: "hunter-app" }) });
   if (!res.ok) throw await apiError(res);
   const j = await res.json().catch(()=>({}));
-  if (!j.reply) throw new Error("n8n gave no reply");
+  if (!j.reply) throw new Error("HUNTER Cloud gave no reply");
   onTok(String(j.reply));
 }
 const almBase = () => S.anythingllm.url.replace(/\/+$/,"");
@@ -396,8 +397,9 @@ $("#dRefresh").onclick = async () => {
 function bindSettings(){
   $("#sMode").value = S.mode;
   $("#sMode").onchange = e => { S.mode = e.target.value; saveS(); refreshDash(); };
-  $("#sOrder").value = S.order.join(",");
-  $("#sOrder").onchange = e => { const o = e.target.value.split(",").map(x=>x.trim()).filter(x=>PROV[x]); if (o.length){ S.order = o; saveS(); refreshDash(); } else e.target.value = S.order.join(","); };
+  const orderText = () => S.order.map(p=>p==="n8n"?"cloud":p).join(",");   // "cloud" is shown, "n8n" is stored
+  $("#sOrder").value = orderText();
+  $("#sOrder").onchange = e => { const o = e.target.value.split(",").map(x=>x.trim().toLowerCase()).map(x=>x==="cloud"?"n8n":x).filter(x=>PROV[x]); if (o.length){ S.order = o; saveS(); refreshDash(); } else e.target.value = orderText(); };
   $$("[data-p]").forEach(card => {
     const p = card.dataset.p;
     card.querySelectorAll("[data-k]").forEach(inp => {
@@ -407,7 +409,7 @@ function bindSettings(){
     card.querySelector('[data-act="test"]').onclick = () => testProvider(p, card.querySelector(".res"));
     card.querySelector('[data-act="models"]').onclick = () => fetchModels(p, card.querySelector(".res"));
   });
-  const ss = $("#sSyncSpends"); if (ss){ ss.checked = !!S.n8n.syncSpends; ss.onchange = e => { S.n8n.syncSpends = e.target.checked; saveS(); toast(e.target.checked ? "Spends will copy to n8n" : "Spends stay on this phone"); }; }
+  const ss = $("#sSyncSpends"); if (ss){ ss.checked = !!S.n8n.syncSpends; ss.onchange = e => { S.n8n.syncSpends = e.target.checked; saveS(); toast(e.target.checked ? "Spends will copy to HUNTER Cloud" : "Spends stay on this phone"); }; }
   $("#vLang").value = S.voiceLang; $("#vLang").onchange = e => { S.voiceLang = e.target.value; saveS(); };
   $("#vLoop").checked = S.voiceLoop; $("#vLoop").onchange = e => { S.voiceLoop = e.target.checked; saveS(); };
   $("#sSpeakChat").checked = S.speakChat; $("#sSpeakChat").onchange = e => { S.speakChat = e.target.checked; saveS(); };
@@ -521,7 +523,7 @@ async function fetchModels(p, resEl){
 /* ============ edit an AI provider from the Dashboard (fingerprint / PIN first) ============ */
 let keysUnlockedAt = 0;
 const PFIELDS = {
-  n8n: [["url","n8n webhook base","https://your-address.ngrok-free.dev/webhook"],["key","HUNTER secret key","the secret you put in n8n (Header Auth)"]],
+  n8n: [["url","HUNTER Cloud address","https://hunter-cloud.your-name.workers.dev/webhook"],["key","HUNTER key","the HUNTER_KEY you saved in Cloudflare"]],
   anythingllm: [["url","Tailscale HTTPS address (port 8443)","https://your-laptop.tailxxxx.ts.net:8443"],["key","API key","AnythingLLM → Settings → Developer API"],["model","Workspace","hunter-lab"]],
   ollama: [["url","Laptop address","http://your-laptop:11434"],["model","Model","qwen3:4b"]],
   groq: [["key","API key","from console.groq.com/keys"],["model","Model","openai/gpt-oss-120b"]],

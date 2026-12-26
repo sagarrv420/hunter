@@ -145,7 +145,7 @@ async function saveExpense(fields, existing){
   changed(); checkBudgets(e); toN8n(e);
   return e;
 }
-/* optional copy to your own n8n (Settings → n8n → "Copy my spends to n8n"); fire-and-forget */
+/* optional copy to your own HUNTER Cloud (Settings → "Copy my spends to HUNTER Cloud"); fire-and-forget */
 function toN8n(e){
   try {
     const c = typeof S !== "undefined" && S.n8n; if (!c || !c.syncSpends || !c.url || !c.key) return;

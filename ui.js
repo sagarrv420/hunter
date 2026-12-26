@@ -381,38 +381,50 @@ function renderSuggest(){
 }
 renderSuggest();
 
-/* Automations · n8n card on the Dashboard: status light, Open n8n, workflow list (Hunter, 2026-12-10) */
+/* HUNTER Cloud card on the Dashboard: status light and what works right now (Hunter, 2026-12-26) */
 (function(){
-  const WF = [
-    ["rfoWFeTusUPyd58X", "HUNTER brain", "Answers your chat: tasks, notes, memory"],
-    ["Y3Eon9SZdoKNrGDr", "Telegram chat", "Talk to HUNTER from the Telegram bot, /img for pictures"],
-    ["Ph8Ev8ZjBIrk9UMC", "Reminders", "Sends your task reminders on Telegram"],
-    ["YN0OUUJ8iQyUGJvG", "Spends sync", "Copies your spends from the app into n8n"]
-  ];
-  const root = () => String((S.n8n && S.n8n.url) || "").replace(/\/+$/, "").replace(/\/webhook$/, "");
-  const isDesktop = () => !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-  const editorBase = () => (isDesktop() ? "http://localhost:5678" : root());
-  const open = path => { const b = editorBase(); if (!b) return toast("Set the n8n address in Settings first"); window.open(b + path, "_blank", "noopener"); };
-  const list = document.getElementById("nList");
-  if (!list) return;
-  list.innerHTML = WF.map(w => '<div class="p" data-wf="' + w[0] + '" style="cursor:pointer"><div class="n"><b>' + w[1] + '</b><div class="sub">' + w[2] + '</div></div><span class="sub">Open ›</span></div>').join("");
-  list.querySelectorAll("[data-wf]").forEach(r => r.onclick = () => open("/workflow/" + r.dataset.wf));
-  document.getElementById("nOpen").onclick = () => open("/home/workflows");
+  const $id = i => document.getElementById(i), list = $id("nList"); if (!list) return;
+  const base = () => String((S.n8n && S.n8n.url) || "").replace(/\/+$/, "").replace(/\/webhook$/, "");
+  const show = (dot, title, sub) => { $id("nDot").className = "dot " + dot; $id("nState").textContent = title; $id("nSub").textContent = sub; };
+  const get = async (path, key) => {
+    const res = await fetch(base() + path, { signal: AbortSignal.timeout(12000), headers: key ? { "X-Hunter-Key": key } : {} });
+    if (res.status === 403) throw new Error("key");
+    if (!res.ok) throw new Error("down");
+    return res.json();
+  };
+  function rows(s){
+    const tg = s.telegram && s.paired;
+    list.replaceChildren(...[
+      ["Chat, tasks and notes", s.groq || s.gemini, s.groq && s.gemini ? "Working, with a backup AI ready" : s.groq || s.gemini ? "Working, but without a backup AI" : "No AI key works"],
+      ["Telegram", tg, tg ? "Connected" + (s.bot ? " to @" + s.bot : "") : s.telegram ? "Not connected to you yet" : "The bot token does not work"],
+      ["Reminders", tg, tg ? "Sent on Telegram, checked every 5 minutes" : "Need Telegram"],
+      ["Pictures on Telegram", tg && s.images, tg && s.images ? "Send /img and what to draw" : "Not available"]
+    ].map(([name, ok, text]) => {
+      const p = document.createElement("div"), n = document.createElement("div"), b = document.createElement("b"), t = document.createElement("div"), d = document.createElement("span");
+      p.className = "p"; n.className = "n"; t.className = "sub"; d.className = "dot " + (ok ? "ok" : "bad");
+      b.textContent = name; t.textContent = text; n.append(b, t); p.append(d, n); return p;
+    }));
+  }
+  let run = 0;
   async function check(){
-    const dot = document.getElementById("nDot"), st = document.getElementById("nState"), sub = document.getElementById("nSub"), r = root();
-    if (!r){ dot.className = "dot"; st.textContent = "Not set up"; sub.textContent = "Add your n8n address in Settings"; return; }
-    dot.className = "dot"; st.textContent = "Checking…"; sub.textContent = "";
+    const me = ++run, late = () => me !== run;
+    if (!base()){ list.replaceChildren(); return show("", "Not set up", "Add the address and key in Settings → HUNTER Cloud"); }
+    show("", "Checking…", "");
     try {
-      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 6000);
-      const res = await fetch(r + "/webhook/hunter-ping", { signal: ctl.signal, headers: { "ngrok-skip-browser-warning": "1" } });
-      clearTimeout(t); const j = await res.json();
-      if (!j.ok) throw new Error("bad");
-      dot.className = "dot ok"; st.textContent = "n8n is running"; sub.textContent = "Your automations are working";
+      const s = S.n8n.key ? await get("/status", S.n8n.key) : (await get("/webhook/hunter-ping"), null);
+      if (late()) return;
+      if (!s){ list.replaceChildren(); return show("bad", "Key missing", "Add your HUNTER key in Settings → HUNTER Cloud"); }
+      rows(s);
+      const all = s.groq && s.gemini && s.telegram && s.paired && s.images;
+      show(s.groq || s.gemini ? "ok" : "bad", "HUNTER Cloud is running", all ? "Everything is working" : "Something below needs attention");
     } catch (e) {
-      dot.className = "dot bad"; st.textContent = "n8n is not reachable"; sub.textContent = "Check the laptop is on and the n8n and ngrok windows are open";
+      if (late()) return;
+      list.replaceChildren();
+      if (e.message === "key") show("bad", "Wrong key", "The key in Settings does not match HUNTER Cloud");
+      else show("bad", "HUNTER Cloud is not reachable", "Check your internet and the address in Settings");
     }
   }
-  document.getElementById("nCheck").onclick = check;
-  const nav = document.querySelector('nav button[data-v="dashView"]'); if (nav) nav.addEventListener("click", check);
-  check();
+  $id("nCheck").onclick = check;
+  // Checks each time the Dashboard opens, not on every app start
+  new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) check(); }).observe($id("dashView"));
 })();

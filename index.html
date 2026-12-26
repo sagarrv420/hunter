@@ -259,12 +259,11 @@ input[type=range]{accent-color:var(--brand);padding:0}
       <div class="card"><h3>Fallbacks today</h3><div class="big" id="dFall">0</div><div class="sub">times a provider failed</div></div>
       <div class="card full"><h3>AI providers</h3><div class="plist" id="dProv"></div>
         <div class="inline"><button class="btn" id="dRefresh">Check all now</button></div></div>
-      <div class="card full" id="nCard"><h3>Automations · n8n</h3>
+      <div class="card full" id="nCard"><h3>HUNTER Cloud</h3>
         <div class="p" style="display:flex;align-items:center;gap:10px;padding:4px 0 10px"><span class="dot" id="nDot"></span><div class="n" style="flex:1"><b id="nState">Checking…</b><div class="sub" id="nSub"></div></div>
-          <button class="btn" id="nOpen">Open n8n</button></div>
+          <button class="btn" id="nCheck">Check now</button></div>
         <div class="plist" id="nList"></div>
-        <div class="inline"><button class="btn" id="nCheck">Check now</button></div>
-        <div class="hint">One place for everything n8n runs for you. Tap a row to open that workflow in n8n. It needs the laptop on with the n8n and ngrok windows open.</div></div>
+        <div class="hint">Runs online day and night. Your laptop can be off.</div></div>
       <div class="card full"><h3>Replies · last 7 days</h3><div id="dWeek"></div></div>
       <div class="card full"><h3>Coming next</h3>
         <ul class="road">
@@ -283,7 +282,7 @@ input[type=range]{accent-color:var(--brand);padding:0}
       <h3>Brain mode</h3>
       <select id="sMode">
         <option value="auto">Auto — laptop first, then free cloud</option>
-        <option value="n8n">n8n only (HUNTER)</option>
+        <option value="n8n">HUNTER Cloud only</option>
         <option value="anythingllm">Laptop · AnythingLLM workspace</option>
         <option value="ollama">Laptop only (Ollama)</option>
         <option value="groq">Groq only</option>
@@ -291,18 +290,18 @@ input[type=range]{accent-color:var(--brand);padding:0}
         <option value="openrouter">OpenRouter only</option>
       </select>
       <label>Auto order (comma separated)</label>
-      <input id="sOrder" placeholder="n8n,anythingllm,ollama,groq,gemini,openrouter">
+      <input id="sOrder" placeholder="cloud,anythingllm,ollama,groq,gemini,openrouter">
     </div>
 
     <div class="card" style="margin-top:10px" data-p="n8n">
-      <h3>n8n · HUNTER brain</h3>
-      <label>Webhook base</label>
-      <input data-k="url" placeholder="https://your-address.ngrok-free.dev/webhook">
-      <label>HUNTER secret key</label>
-      <input data-k="key" type="password" placeholder="the secret you saved in n8n">
+      <h3>HUNTER Cloud</h3>
+      <label>Cloud address</label>
+      <input data-k="url" placeholder="https://hunter-cloud.your-name.workers.dev/webhook">
+      <label>HUNTER key</label>
+      <input data-k="key" type="password" placeholder="the HUNTER_KEY you saved in Cloudflare">
       <div class="inline"><button class="btn" data-act="test">Test</button><button class="btn" data-act="models" hidden>Fetch models</button></div>
-      <label class="inline" style="margin-top:8px"><input type="checkbox" id="sSyncSpends"> Copy my spends to n8n</label>
-      <div class="hint">Tasks, notes, reminders (Telegram) and memory live in your n8n. Spends copy only if you tick the box: they leave the phone unencrypted to your n8n account.</div>
+      <label class="inline" style="margin-top:8px"><input type="checkbox" id="sSyncSpends"> Copy my spends to HUNTER Cloud</label>
+      <div class="hint">Tasks, notes, reminders (Telegram) and memory live in your own HUNTER Cloud. Spends are copied there only if you tick the box.</div>
       <div class="res"></div>
     </div>
 
