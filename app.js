@@ -7,7 +7,7 @@ const LS = {
 const DEFAULTS = {
   mode: "auto",
   order: ["n8n","anythingllm","ollama","groq","gemini","openrouter"],
-  n8n: { url: "https://hrvs.app.n8n.cloud/webhook", key: "", model: "hunter", syncSpends: false },
+  n8n: { url: "", key: "", model: "hunter", syncSpends: false },
   anythingllm: { url: "", key: "", model: "hunter-lab" },
   ollama: { url: "", model: "qwen3:4b" },
   groq: { key: "", model: "openai/gpt-oss-120b" },
@@ -66,7 +66,7 @@ async function withTimeout(promiseFn, ms){
 
 /* ============ providers ============ */
 const PROV = {
-  n8n: { name:"n8n Cloud (HUNTER)", n8n:true, ready:()=>!!S.n8n.url && !!S.n8n.key },
+  n8n: { name:"n8n (HUNTER)", n8n:true, ready:()=>!!S.n8n.url && !!S.n8n.key },
   anythingllm: { name:"Laptop (AnythingLLM)", alm:true, laptop:true, ready:()=>!!S.anythingllm.url && !!S.anythingllm.key && !!S.anythingllm.model },
   ollama: { name:"Laptop (Ollama)", laptop:true, ready:()=>!!S.ollama.url && !!S.ollama.model,
     url:()=>S.ollama.url.replace(/\/+$/,"")+"/v1/chat/completions", headers:()=>({}) },
@@ -109,7 +109,7 @@ async function streamGemini(messages, onTok, signal){
     for (const pt of parts) if (pt.text && !pt.thought) onTok(pt.text);
   });
 }
-/* n8n Cloud: one JSON reply from the HUNTER Agent API (tasks, notes, reminders and memory live in n8n) */
+/* n8n: one JSON reply from the HUNTER Agent API (tasks, notes, reminders and memory live in n8n) */
 const n8nBase = () => S.n8n.url.replace(/\/+$/,"");
 async function askN8n(messages, onTok, signal){
   const last = messages.filter(m=>m.role==="user").pop();
@@ -521,7 +521,7 @@ async function fetchModels(p, resEl){
 /* ============ edit an AI provider from the Dashboard (fingerprint / PIN first) ============ */
 let keysUnlockedAt = 0;
 const PFIELDS = {
-  n8n: [["url","n8n webhook base","https://hrvs.app.n8n.cloud/webhook"],["key","HUNTER secret key","the secret you put in n8n (Header Auth)"]],
+  n8n: [["url","n8n webhook base","https://your-address.ngrok-free.dev/webhook"],["key","HUNTER secret key","the secret you put in n8n (Header Auth)"]],
   anythingllm: [["url","Tailscale HTTPS address (port 8443)","https://your-laptop.tailxxxx.ts.net:8443"],["key","API key","AnythingLLM → Settings → Developer API"],["model","Workspace","hunter-lab"]],
   ollama: [["url","Laptop address","http://your-laptop:11434"],["model","Model","qwen3:4b"]],
   groq: [["key","API key","from console.groq.com/keys"],["model","Model","openai/gpt-oss-120b"]],
