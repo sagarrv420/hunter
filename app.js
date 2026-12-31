@@ -439,6 +439,7 @@ function collectData(){
   for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (k && k.startsWith("hunter.")) data[k] = localStorage.getItem(k); }
   // phone results (OTP, SMS, contacts…) never leave the phone, not even in a backup
   if (data["hunter.chat"]) try { data["hunter.chat"] = JSON.stringify(JSON.parse(data["hunter.chat"]).filter(m => !m.private)); } catch {}
+  delete data["hunter.loan"];   // take-home pay and expenses typed into the home loan calculator stay on this phone
   return data;
 }
 async function makeBackup(){
