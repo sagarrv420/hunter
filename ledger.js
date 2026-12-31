@@ -301,8 +301,8 @@ async function loadAll(force){
 /* ======================= UI ======================= */
 const box = document.createElement("div"); box.id = "ledgerBox";   // shown in Tools → Spends
 document.head.insertAdjacentHTML("beforeend", `<style>
-#ledgerBox{margin-bottom:12px;--out:#B9622B;--in:#2F7C96}
-:root[data-theme="dark"] #ledgerBox{--out:#E09A52;--in:#6BA9BE}
+#ledgerBox{margin-bottom:12px;--out:#A8651E;--in:#6B777C}
+:root[data-theme="dark"] #ledgerBox{--out:#E09A52;--in:#8E9BA0}
 .lg-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .lg-tile{background:var(--panel2);border-radius:14px;padding:11px 12px}
 .lg-tile .k{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px}

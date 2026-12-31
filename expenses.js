@@ -445,8 +445,8 @@ async function addReceipt(expenseId, blob){
 
 /* ======================= UI ======================= */
 document.head.insertAdjacentHTML("beforeend", `<style>
-#xp{--x1:#B9622B;--x2:#2F7C96}
-:root[data-theme="dark"] #xp{--x1:#E09A52;--x2:#6BA9BE}
+#xp{--x1:#A8651E;--x2:#6B777C}
+:root[data-theme="dark"] #xp{--x1:#E09A52;--x2:#8E9BA0}
 .xp-tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0 12px;margin:0 -2px}
 .xp-tabs button{flex:0 0 auto}
 .xp-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}

@@ -4,8 +4,8 @@
 "use strict";
 (function(){
 document.head.insertAdjacentHTML("beforeend", `<style>
-#hl{--link:var(--brand);--x1:#B9622B;--x2:#2F7C96}
-:root[data-theme="dark"] #hl{--x1:#E09A52;--x2:#6BA9BE}
+#hl{--link:var(--brand);--x1:#A8651E;--x2:#6B777C}
+:root[data-theme="dark"] #hl{--x1:#E09A52;--x2:#8E9BA0}
 #hl .card{margin-top:10px}
 #hl .sub,#hl .hint{font-size:13.5px;color:var(--muted)}
 #hl .hint{margin-top:8px}

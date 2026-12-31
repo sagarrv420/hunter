@@ -76,8 +76,8 @@ function draw(t,o={}){
 // [x, y, zoom, 1 = the robot]: the point of the drawing to look at; it sits at the right of the header
 const VIEW={front:[300,205,.82],tank:[214,206,1],engine:[196,292,.95],wheel:[312,320,.95],rear:[92,292,.85],bars:[262,170,1.05],helmet:[200,74,1.05,1],chest:[200,150,.75,1]};
 function road(h,view,cy){
-  const v=VIEW[view],y=cy||h*.5,g=h-26;let x=`<rect width="390" height="${h}" fill="#33444D"/><rect y="${g-14}" width="390" height="${h-g+14}" fill="#20282C"/><path d="M-10 ${h-14}H400" stroke="${CR}" stroke-width="4" stroke-dasharray="38 26" opacity=".45"/>`;
-  if(v)x+=`<circle cx="304" cy="${y}" r="${h*.62}" fill="#40555F"/><g transform="translate(304 ${y}) scale(${v[2]}) translate(${-v[0]} ${-v[1]})">${v[3]?'':BEAM}${draw(v[3]||0)}</g>`;
+  const v=VIEW[view],y=cy||h*.5,g=h-26;let x=`<rect width="390" height="${h}" fill="#39434A"/><rect y="${g-14}" width="390" height="${h-g+14}" fill="#1C2124"/><path d="M-10 ${h-14}H400" stroke="${CR}" stroke-width="4" stroke-dasharray="38 26" opacity=".45"/>`;
+  if(v)x+=`<circle cx="304" cy="${y}" r="${h*.62}" fill="#4A565E"/><g transform="translate(304 ${y}) scale(${v[2]}) translate(${-v[0]} ${-v[1]})">${v[3]?'':BEAM}${draw(v[3]||0)}</g>`;
   return `<svg class="jbg" height="${h}" viewBox="0 0 390 ${h}" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">${x}</svg>`;
 }
 const BEAM='<path d="M300 192L560 130V330L300 222Z" fill="#F3D27E" opacity=".2"/>';

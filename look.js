@@ -25,11 +25,13 @@ nav .fabwrap{flex:0 0 62px}
 @keyframes fabLive{50%{box-shadow:0 0 0 9px #E09A5255}}
 nav svg,.qa svg,.h2-mic svg,.iconbtn svg{stroke-linecap:round;stroke-linejoin:round}
 
+.tile i{color:var(--glow)}
+
 /* picture header */
-.jhero{position:relative;overflow:hidden;margin:-10px -14px 14px;padding:16px;min-height:128px;color:var(--cream);background:#33444D;box-sizing:border-box}
+.jhero{position:relative;overflow:hidden;margin:-10px -14px 14px;padding:16px;min-height:128px;color:var(--cream);background:#39434A;box-sizing:border-box}
 .jbg{position:absolute;left:0;bottom:0;width:100%;display:block}
 .jhero>:not(.jbg):not(.jbike){position:relative;z-index:2}
-.jhero:not(.jhome)::before{content:"";position:absolute;z-index:1;inset:0;background:linear-gradient(90deg,#33444D 44%,#33444D00 74%)}
+.jhero:not(.jhome)::before{content:"";position:absolute;z-index:1;inset:0;background:linear-gradient(90deg,#39434A 44%,#39434A00 74%)}
 .jhead{display:flex;align-items:center;gap:12px;min-height:48px}
 .jhero h1,.jhero h2{margin:0;font:800 30px/1.02 var(--head);font-stretch:116%;letter-spacing:-.02em;color:var(--cream);text-wrap:balance}
 .jhead h2{max-width:52%;font-size:27px}
@@ -49,9 +51,9 @@ nav svg,.qa svg,.h2-mic svg,.iconbtn svg{stroke-linecap:round;stroke-linejoin:ro
 #updBanner{margin:0 0 46px!important}.h2-probs+#updBanner{margin-top:-36px!important}
 .qgrid{margin-top:10px}
 .qa{border:0;color:var(--cream);height:92px;padding:12px;align-items:flex-start;justify-content:space-between;text-align:left;font-size:15px;font-weight:700;line-height:1.1;border-radius:18px}
-.qa .ic{width:26px;height:26px;background:none;border-radius:0;color:inherit}.qa svg{width:26px;height:26px}
-.qa:nth-child(1){background:var(--c1);border-top-left-radius:42px;padding-left:16px}.qa:nth-child(2){background:var(--c2)}.qa:nth-child(3){background:var(--c3);border-top-right-radius:42px}
-.qa:nth-child(4){background:var(--c4);border-bottom-left-radius:42px;padding-left:16px}.qa:nth-child(5){background:var(--c5)}.qa:nth-child(6){background:var(--c6);border-bottom-right-radius:42px}
+.qa .ic{width:26px;height:26px;background:none;border-radius:0;color:var(--glow)}.qa svg{width:26px;height:26px}
+.qa:nth-child(1){background:var(--c3);border-top-left-radius:42px;padding-left:16px}.qa:nth-child(2){background:var(--c3)}.qa:nth-child(3){background:var(--c3);border-top-right-radius:42px}
+.qa:nth-child(4){background:var(--c3);border-bottom-left-radius:42px;padding-left:16px}.qa:nth-child(5){background:var(--c3)}.qa:nth-child(6){background:var(--c3);border-bottom-right-radius:42px}
 .jlink{display:block;margin:2px 0 0 auto;background:none;border:0;min-height:44px;padding:0 6px;font-size:14.5px;font-weight:600;color:var(--muted)}
 .jmoney,.jtasks,.jspends{display:block;width:calc(100% + 28px);margin:14px -14px 0;padding:20px 20px 46px;border:0;border-radius:34px 34px 0 0;color:var(--cream);text-align:left;box-sizing:border-box}
 .jmoney{background:var(--c2)}
@@ -98,8 +100,8 @@ nav svg,.qa svg,.h2-mic svg,.iconbtn svg{stroke-linecap:round;stroke-linejoin:ro
 .xp-sheet input,.xp-sheet textarea,.xp-sheet select{background:var(--bg)}
 #dashView .grid>.card:nth-child(-n+4){color:var(--cream);border-radius:14px}
 #dashView .grid>.card:nth-child(-n+4) :is(h3,.sub,.big){color:inherit!important}
-#dashView .grid>.card:nth-child(1){background:var(--c2);border-top-left-radius:38px;padding-left:20px}#dashView .grid>.card:nth-child(2){background:var(--c1);border-top-right-radius:38px}
-#dashView .grid>.card:nth-child(3){background:var(--c3);border-bottom-left-radius:38px;padding-left:20px}#dashView .grid>.card:nth-child(4){background:var(--c5);border-bottom-right-radius:38px}
+#dashView .grid>.card:nth-child(1){background:var(--c3);border-top-left-radius:38px;padding-left:20px}#dashView .grid>.card:nth-child(2){background:var(--c3);border-top-right-radius:38px}
+#dashView .grid>.card:nth-child(3){background:var(--c3);border-bottom-left-radius:38px;padding-left:20px}#dashView .grid>.card:nth-child(4){background:var(--c3);border-bottom-right-radius:38px}
 
 /* chat and voice */
 .msg{border:0!important;padding:13px 17px;font-size:17px;line-height:1.35}
@@ -107,8 +109,8 @@ nav svg,.qa svg,.h2-mic svg,.iconbtn svg{stroke-linecap:round;stroke-linejoin:ro
 .msg.assistant{border-radius:6px 26px 26px 26px;background:var(--panel)}
 #chatHero{flex:none;margin:0;min-height:104px;display:flex;align-items:center}
 @media (max-height:560px){#chatHero{display:none}}
-.suggest button{border:0;color:var(--cream);font-weight:700;min-height:44px;border-radius:22px;font-size:15px;background:var(--c2)}
-.suggest button:nth-child(4n+2){background:var(--c3)}.suggest button:nth-child(4n+3){background:var(--c5)}.suggest button:nth-child(4n){background:var(--c4)}
+.suggest button{border:0;color:var(--cream);font-weight:700;min-height:44px;border-radius:22px;font-size:15px;background:var(--c3)}
+.suggest button:nth-child(4n+2){background:var(--c3)}.suggest button:nth-child(4n+3){background:var(--c3)}.suggest button:nth-child(4n){background:var(--c3)}
 .composer textarea{border-radius:24px}
 .iconbtn.primary{background:var(--brand)}
 #orb{position:relative;border:0;background:none;color:inherit;padding:0;width:min(62vw,250px)}
@@ -128,7 +130,7 @@ section.view.active{animation:none}
 
 /* ---------- picture headers ---------- */
 const plain = t => t.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").trim();
-const TILE = { expenses: ["wallet", "--c2"], loan: ["home", "--c1"], phone: ["phone", "--c6"], photos: ["photo", "--c3"], image: ["brush", "--c5"], work: ["work", "--c4"], tasks: ["check", "--c6"], memory: ["note", "--c2"], spend: ["flow", "--c3"] };
+const TILE = { expenses: ["wallet", "--c2"], loan: ["home", "--c2"], phone: ["phone", "--c3"], photos: ["photo", "--c3"], image: ["brush", "--c3"], work: ["work", "--c3"], tasks: ["check", "--c3"], memory: ["note", "--c3"], spend: ["flow", "--c3"] };
 function dressTiles(g){
   const all = [...g.querySelectorAll(".tile")], order = Object.keys(TILE), rank = b => { const i = order.indexOf(b.dataset.go); return i < 0 ? 99 : i; };
   all.sort((a, b) => rank(a) - rank(b)).forEach(b => g.append(b));
@@ -171,11 +173,11 @@ document.getElementById("themeSeg").closest(".card").insertAdjacentHTML("beforee
   <div class="hint">Your bike becomes the robot when you open a screen. Tap during it to skip.</div>`);
 const fxMode = () => S.fx || "quick";
 const paintFx = () => document.querySelectorAll("#fxSeg button").forEach(b => { b.classList.toggle("on", b.dataset.f === fxMode()); b.setAttribute("aria-pressed", b.dataset.f === fxMode()); });
-document.querySelectorAll("#fxSeg button").forEach(b => b.onclick = () => { S.fx = b.dataset.f; saveS(); paintFx(); if (S.fx !== "off") play("setView", true); }); paintFx();
+document.querySelectorAll("#fxSeg button").forEach(b => b.onclick = () => { S.fx = b.dataset.f; saveS(); paintFx(); if (S.fx !== "off") play(true); }); paintFx();
 
 /* ---------- the transition ---------- */
 const { draw, seg, io, mix } = A, SPEED = { quick: .5, full: 1 };
-const COLOR = { homeView: "#8A343A", chatView: "#35586A", toolsView: "#566066", dashView: "#35586A", voiceView: "#566066", setView: "#875A26", loan: "#8A343A", expenses: "#35586A", photos: "#566066", image: "#875A26", work: "#875A26", phone: "#35586A", sheet: "#8A343A" };
+const DOOR = "#566269";   // light enough for the black bike to stand out
 document.body.insertAdjacentHTML("beforeend", '<div id="jfx" aria-hidden="true"><i></i><i></i><svg id="jstage" viewBox="0 0 400 420"></svg></div>');
 const fx = document.getElementById("jfx"), [dl, dr] = fx.children, st = document.getElementById("jstage"), calm = matchMedia("(prefers-reduced-motion: reduce)");
 let stop = null, snap = null;
@@ -185,11 +187,11 @@ const where = () => { const v = activeView(); if (v !== "toolsView" || currentPa
 const depth = k => k === "homeView" ? 0 : /^(chat|tools|dash|voice)View$/.test(k) ? 1 : k === "editor" || /^expenses:(?!home)/.test(k) ? 3 : 2;
 
 /* fwd: the bike rides in, stands up as the robot and throws the doors open. Back: the robot folds into the bike and rides off, wiping in the screen. */
-function play(key, fwd, shut){
+function play(fwd, shut){
   if (stop) stop();
   const sp = SPEED[fxMode()] || .5, T = (fwd ? 1500 : 1400) * sp, W = innerWidth, k = Math.min(1, W / 400) * .94, t0 = performance.now(); let raf = 0, closed = false;
   const close = () => { if (!closed){ closed = true; if (shut) shut(); } };
-  dl.style.background = dr.style.background = COLOR[key.split(":")[0]] || "#35586A"; fx.classList.add("on"); fx.style.clipPath = "";
+  dl.style.background = dr.style.background = DOOR; fx.classList.add("on"); fx.style.clipPath = "";
   const end = stop = () => { if (stop !== end) return; stop = null; close(); cancelAnimationFrame(raf); clearTimeout(guard); fx.classList.remove("on"); fx.style.clipPath = ""; st.innerHTML = ""; };
   const guard = setTimeout(end, T + 500);   // never leave the doors shut, even if the phone pauses animation
   const doors = o => { dl.style.transform = `translateX(${-o * 101}%)`; dr.style.transform = `translateX(${o * 101}%)`; };
@@ -223,7 +225,7 @@ function before(){
   setTimeout(() => {
     const to = where(), drop = () => { c.remove(); if (snap === c) snap = null; };
     if (to === from || stop) return drop();
-    play(to, depth(to) >= depth(from), drop);
+    play(depth(to) >= depth(from), drop);
   }, 0);
 }
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("nav button, [data-xtab]")) before(); }, true);   // also fires for the app's own .click() calls
@@ -232,7 +234,7 @@ const _open = openPanel; openPanel = function(name){ before(); _open(name); };
 /* Pop-up forms, such as Add expense, get the transition too */
 new MutationObserver(list => {
   if (stop || snap || fxMode() === "off" || calm.matches) return;
-  for (const m of list) for (const n of m.addedNodes) if (n.classList && n.classList.contains("xp-sheet")){ n.style.opacity = "0"; play("sheet", true, () => { n.style.opacity = ""; }); return; }
+  for (const m of list) for (const n of m.addedNodes) if (n.classList && n.classList.contains("xp-sheet")){ n.style.opacity = "0"; play(true, () => { n.style.opacity = ""; }); return; }
 }).observe(document.body, { childList: true });
 
 window.HunterLook = { dress };
