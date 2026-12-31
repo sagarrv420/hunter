@@ -23,7 +23,7 @@ function applyTheme(){
   const dark = t === "dark" || (t === "system" && mq.matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   // the top and bottom bars stay dark in both themes
-  if (typeof NATIVE !== "undefined" && NATIVE) hp("bars", { color: "#0B1D18", light: false }).catch(() => {});
+  if (typeof NATIVE !== "undefined" && NATIVE) hp("bars", { color: "#0C0F10", light: false }).catch(() => {});
 }
 mq.addEventListener && mq.addEventListener("change", applyTheme);
 applyTheme();
@@ -141,7 +141,7 @@ function renderHome(){
     const diff = Math.floor((new Date(t).setHours(0, 0, 0, 0) - day0) / 864e5), time = t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     return diff < 0 ? "Overdue" : diff === 0 ? "Today " + time : diff === 1 ? "Tomorrow " + time : t.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }); };
   H.innerHTML = `
-    <div class="jhero jhome">${HunterArt.jungle(230, { x: 262, y: 84, s: .6, bike: 1 })}${HunterArt.bikeSvg()}
+    <div class="jhero jhome">${HunterArt.road(262)}${HunterArt.bikeSvg()}
       <div class="greet">${greeting().replace(" ", "<br>")},<br>Hunter</div><div class="jday">${new Date().toLocaleDateString([], { weekday: "short", day: "numeric", month: "long" })}</div></div>
     ${probs.length ? `<div class="status h2-probs">${probs.map(([c, t], i) => `<button data-prob="${i}"><i class="dot ${c}"></i>${esc(t)}</button>`).join("")}</div>` : ""}
     ${updBanner()}

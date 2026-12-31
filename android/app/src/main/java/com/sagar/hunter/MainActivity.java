@@ -77,11 +77,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.parseColor("#0B1D18"));
-        getWindow().setNavigationBarColor(Color.parseColor("#0B1D18"));
+        getWindow().setStatusBarColor(Color.parseColor("#0C0F10"));
+        getWindow().setNavigationBarColor(Color.parseColor("#0C0F10"));
 
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#0E2620"));
+        web.setBackgroundColor(Color.parseColor("#13171A"));
         FrameLayout root = new FrameLayout(this);
         root.addView(web);
         root.addView(cover = buildCover());
@@ -273,7 +273,7 @@ public class MainActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setGravity(Gravity.CENTER);
-        c.setBackgroundColor(Color.parseColor("#0E2620"));
+        c.setBackgroundColor(Color.parseColor("#13171A"));
         c.setClickable(true);
         float dp = getResources().getDisplayMetrics().density;
         ImageView logo = new ImageView(this);
@@ -281,13 +281,13 @@ public class MainActivity extends Activity {
         c.addView(logo, new LinearLayout.LayoutParams((int) (88 * dp), (int) (88 * dp)));
         TextView t = new TextView(this);
         t.setText("HUNTER is locked");
-        t.setTextColor(Color.parseColor("#EFE3C4"));
+        t.setTextColor(Color.parseColor("#EDE8DD"));
         t.setTextSize(20);
         t.setPadding(0, (int) (16 * dp), 0, (int) (4 * dp));
         c.addView(t);
         coverMsg = new TextView(this);
         coverMsg.setText("Use your fingerprint or screen lock");
-        coverMsg.setTextColor(Color.parseColor("#B4C7B6"));
+        coverMsg.setTextColor(Color.parseColor("#B5BEC0"));
         coverMsg.setGravity(Gravity.CENTER);
         coverMsg.setPadding((int) (24 * dp), 0, (int) (24 * dp), (int) (20 * dp));
         c.addView(coverMsg);

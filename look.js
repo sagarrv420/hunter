@@ -1,4 +1,4 @@
-/* HUNTER look: jungle and colour-block theme, picture headers, and the bike-to-robot transition between screens.
+/* HUNTER look: the bike's colours in blocks, picture headers, and the bike-to-robot transition between screens.
    Loaded last. It only watches the screens change; it never decides where a tap goes. */
 "use strict";
 (function(){
@@ -11,12 +11,12 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 html,body{font-weight:500}
 header{background:var(--ink);color:var(--cream)}
 .logo{color:var(--cream);font-weight:800;font-stretch:118%}
-.chip,.gear{background:#245343;border-color:transparent;color:var(--cream)}
+.chip,.gear{background:#313B40;border-color:transparent;color:var(--cream)}
 .gear{border-radius:50%;width:44px;height:44px}
 .chip{min-height:44px;border-radius:22px;padding:6px 14px;font-weight:700}
 nav{background:var(--ink);border:0;align-items:center;justify-content:space-between;gap:2px;padding:9px 12px calc(10px + env(safe-area-inset-bottom))}
 nav button[data-v]{flex:0 1 auto;min-width:48px;height:54px;border-radius:27px;padding:0 11px;flex-direction:row;justify-content:center;gap:7px;color:var(--cream);font-size:0;font-weight:700}
-nav button[data-v].active{background:#245343;color:var(--cream);font-size:15.5px;padding:0 14px}
+nav button[data-v].active{background:#313B40;color:var(--cream);font-size:15.5px;padding:0 14px}
 nav button .pill,nav button.active .pill{width:24px;height:24px;background:none}
 nav button.hide{display:none}
 nav .fabwrap{flex:0 0 62px}
@@ -26,23 +26,24 @@ nav .fabwrap{flex:0 0 62px}
 nav svg,.qa svg,.h2-mic svg,.iconbtn svg{stroke-linecap:round;stroke-linejoin:round}
 
 /* picture header */
-.jhero{position:relative;overflow:hidden;margin:-10px -14px 14px;padding:16px;min-height:128px;color:var(--cream);background:#16414C;box-sizing:border-box}
+.jhero{position:relative;overflow:hidden;margin:-10px -14px 14px;padding:16px;min-height:128px;color:var(--cream);background:#33444D;box-sizing:border-box}
 .jbg{position:absolute;left:0;bottom:0;width:100%;display:block}
-.jhero>:not(.jbg):not(.jbike){position:relative}
+.jhero>:not(.jbg):not(.jbike){position:relative;z-index:2}
+.jhero:not(.jhome)::before{content:"";position:absolute;z-index:1;inset:0;background:linear-gradient(90deg,#33444D 44%,#33444D00 74%)}
 .jhead{display:flex;align-items:center;gap:12px;min-height:48px}
 .jhero h1,.jhero h2{margin:0;font:800 30px/1.02 var(--head);font-stretch:116%;letter-spacing:-.02em;color:var(--cream);text-wrap:balance}
 .jhead h2{max-width:52%;font-size:27px}
 .jhero .back{flex:none;width:48px;height:48px;border-radius:50%;padding:0;background:var(--ink);color:var(--cream);display:grid;place-items:center}
 .jx{font-size:16px;font-weight:600;margin-top:12px}
 .jbig{font:800 38px/1.1 var(--head);font-stretch:114%;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.jhome{height:230px;padding:18px 18px}
-.jbike{position:absolute;right:6px;bottom:14px;width:52%;max-width:216px}
+.jhome{height:262px;padding:18px 18px}
+.jbike{position:absolute;right:2px;bottom:12px;width:63%;max-width:270px}
 .greet{font:800 clamp(25px,8.1vw,34px)/1 var(--head);font-stretch:116%;letter-spacing:-.02em;margin:0 0 10px}
 .jday{font-weight:600}
 
 /* home */
 .h2-ask{position:relative;background:var(--cream);color:var(--ink);border:0;border-radius:30px;margin-top:-36px;padding:5px 5px 5px 18px}
-.h2-ask input{color:var(--ink);font-size:16.5px}.h2-ask input::placeholder{color:#3E524A;opacity:1}
+.h2-ask input{color:var(--ink);font-size:16.5px}.h2-ask input::placeholder{color:#454C4F;opacity:1}
 .h2-mic{width:50px;height:50px;flex-basis:50px;background:var(--ink);color:var(--cream)}.h2-mic svg{width:24px;height:24px}
 .h2-probs{margin:0 0 46px}.h2-probs button{min-height:40px}
 #updBanner{margin:0 0 46px!important}.h2-probs+#updBanner{margin-top:-36px!important}
@@ -61,7 +62,7 @@ nav svg,.qa svg,.h2-mic svg,.iconbtn svg{stroke-linecap:round;stroke-linejoin:ro
 .jtasks .h2-sub{font:800 22px/1.1 var(--head);font-stretch:114%;color:inherit;margin-bottom:6px}
 .jtasks .sub{color:inherit}.jtasks .h2-task{color:inherit;min-height:44px;font-size:16.5px;font-weight:600}.jtasks .h2-task input{accent-color:var(--ink)}
 .jtasks .h2-task .when,.jtasks .chipb{background:var(--ink);color:var(--cream);border:0}
-.jtasks .h2-tasks{border-color:#EFE3C455;margin-top:8px}
+.jtasks .h2-tasks{border-color:#EDE8DD55;margin-top:8px}
 .jmoney+.jtasks:last-child,.jtasks:last-child{margin-bottom:-20px;padding-bottom:30px}
 .jspends{background:var(--panel);color:var(--text);margin-top:-6px;margin-bottom:-20px;padding-bottom:26px}
 .jspends .section-title{margin-top:0}.jspends .card{background:none;border:0;padding:0}
@@ -138,18 +139,19 @@ function dressTiles(g){
   if (big[0]) big[0].style.borderTopLeftRadius = "40px"; if (big[1]) big[1].style.borderTopRightRadius = "40px";
   if (wide[0]) wide[0].style.borderRadius = "14px 14px 38px 38px";
 }
-function heroEl(h, scene, opt){ const d = document.createElement("div"); d.className = "jhero"; d.innerHTML = scene === "house" ? A.house(Math.max(h, 236)) : A.jungle(h, opt); d.style.minHeight = h + "px"; return d; }
+const PIC = { expenses: "tank", loan: "wheel", phone: "bars", photos: "front", image: "tank", editor: "tank", work: "engine", tasks: "rear", memory: "helmet", spend: "engine" };
+function heroEl(h, view, y){ const d = document.createElement("div"); d.className = "jhero"; d.innerHTML = A.road(h, view, y); d.style.minHeight = h + "px"; return d; }
 /* Give the Tools screen on show a picture header. Moves the panel's own back button and title into it, so their actions stay. */
 function dress(){
   if (TV.querySelector(":scope > .jhero")) return;
   const g = TV.querySelector(".tgrid");
   if (g){
-    const d = heroEl(140, "", { x: 296, s: .66, y: 88 }); d.insertAdjacentHTML("beforeend", '<h1 style="font-size:44px;padding:22px 4px">Tools</h1>');
+    const d = heroEl(150, "front", 84); d.insertAdjacentHTML("beforeend", '<h1 style="font-size:44px;padding:22px 4px">Tools</h1>');
     TV.prepend(d); dressTiles(g); return;
   }
   const h2 = TV.querySelector(".panel h2"); if (!h2) return;
-  const back = TV.querySelector(".back"), extra = TV.querySelector(".jx"), scene = h2.dataset.scene || "";
-  const d = heroEl(scene ? 210 : extra ? 170 : 128, scene, { x: 312, s: extra ? .66 : .56, y: extra ? 112 : 76 }), row = document.createElement("div"); row.className = "jhead";
+  const back = TV.querySelector(".back"), extra = TV.querySelector(".jx");
+  const d = heroEl(extra ? 176 : 128, PIC[currentPanel] || "front", extra ? 100 : 66), row = document.createElement("div"); row.className = "jhead";
   if (back){ back.setAttribute("aria-label", back.textContent.replace("‹", "Back to").trim()); back.innerHTML = A.icon("back", 24); row.append(back); }
   h2.textContent = plain(h2.textContent); row.append(h2); d.append(row); if (extra) d.append(extra);
   TV.prepend(d);
@@ -157,10 +159,10 @@ function dress(){
 }
 new MutationObserver(dress).observe(TV, { childList: true }); dress();
 {
-  const dv = document.getElementById("dashView"), top = dv.firstElementChild, d = heroEl(128, "", { x: 230, s: .5, y: 82 });
+  const dv = document.getElementById("dashView"), top = dv.firstElementChild, d = heroEl(128, "tank", 96);
   top.style.margin = "0"; top.style.minHeight = "48px"; d.append(top); dv.prepend(d);
-  const s = heroEl(128, "", { x: 312, s: .56, y: 76 }); s.insertAdjacentHTML("beforeend", '<div class="jhead"><h2>Settings</h2></div>'); setView.prepend(s);
-  const c = heroEl(104, "", { x: 312, s: .52, y: 62 }); c.id = "chatHero"; c.insertAdjacentHTML("beforeend", "<h2>Ask the tiger</h2>"); document.getElementById("chatView").prepend(c);
+  const s = heroEl(128, "engine", 64); s.insertAdjacentHTML("beforeend", '<div class="jhead"><h2>Settings</h2></div>'); setView.prepend(s);
+  const c = heroEl(104, "helmet", 56); c.id = "chatHero"; c.insertAdjacentHTML("beforeend", "<h2>Ask HUNTER</h2>"); document.getElementById("chatView").prepend(c);
   document.getElementById("orb").innerHTML = `<svg viewBox="60 20 280 370" aria-hidden="true">${A.draw(1)}</svg>`;
 }
 
@@ -173,7 +175,7 @@ document.querySelectorAll("#fxSeg button").forEach(b => b.onclick = () => { S.fx
 
 /* ---------- the transition ---------- */
 const { draw, seg, io, mix } = A, SPEED = { quick: .5, full: 1 };
-const COLOR = { homeView: "#713F50", chatView: "#245343", toolsView: "#4A6636", dashView: "#20586A", voiceView: "#245343", setView: "#80601F", loan: "#8C4B2F", expenses: "#20586A", photos: "#4A6636", image: "#713F50", work: "#80601F", phone: "#245343", sheet: "#8C4B2F" };
+const COLOR = { homeView: "#8A343A", chatView: "#35586A", toolsView: "#566066", dashView: "#35586A", voiceView: "#566066", setView: "#875A26", loan: "#8A343A", expenses: "#35586A", photos: "#566066", image: "#875A26", work: "#875A26", phone: "#35586A", sheet: "#8A343A" };
 document.body.insertAdjacentHTML("beforeend", '<div id="jfx" aria-hidden="true"><i></i><i></i><svg id="jstage" viewBox="0 0 400 420"></svg></div>');
 const fx = document.getElementById("jfx"), [dl, dr] = fx.children, st = document.getElementById("jstage"), calm = matchMedia("(prefers-reduced-motion: reduce)");
 let stop = null, snap = null;
@@ -187,12 +189,12 @@ function play(key, fwd, shut){
   if (stop) stop();
   const sp = SPEED[fxMode()] || .5, T = (fwd ? 1500 : 1400) * sp, W = innerWidth, k = Math.min(1, W / 400) * .94, t0 = performance.now(); let raf = 0, closed = false;
   const close = () => { if (!closed){ closed = true; if (shut) shut(); } };
-  dl.style.background = dr.style.background = COLOR[key.split(":")[0]] || "#245343"; fx.classList.add("on"); fx.style.clipPath = "";
+  dl.style.background = dr.style.background = COLOR[key.split(":")[0]] || "#35586A"; fx.classList.add("on"); fx.style.clipPath = "";
   const end = stop = () => { if (stop !== end) return; stop = null; close(); cancelAnimationFrame(raf); clearTimeout(guard); fx.classList.remove("on"); fx.style.clipPath = ""; st.innerHTML = ""; };
   const guard = setTimeout(end, T + 500);   // never leave the doors shut, even if the phone pauses animation
   const doors = o => { dl.style.transform = `translateX(${-o * 101}%)`; dr.style.transform = `translateX(${o * 101}%)`; };
   const stage = (x, y, z, o) => { st.style.transform = `translate(${x}px,${y}px) scale(${z})`; st.style.opacity = o; };
-  const road = (x, a) => { let h = ""; for (let i = 0; i < 7; i++) h += `<rect x="${-120 - i * 47 % 260 - x % 90}" y="${190 + i * 29}" width="${90 + i * 31 % 70}" height="5" rx="2.5" fill="#EFE3C4" opacity="${a * .5}"/>`; return h; };
+  const road = (x, a) => { let h = ""; for (let i = 0; i < 7; i++) h += `<rect x="${-120 - i * 47 % 260 - x % 90}" y="${190 + i * 29}" width="${90 + i * 31 % 70}" height="5" rx="2.5" fill="#EDE8DD" opacity="${a * .5}"/>`; return h; };
   const frame = now => {
     const t = Math.max(0, now - t0) / T; if (t >= 1) return end();
     const s = io(seg(t, 0, .14)); if (s === 1) close();

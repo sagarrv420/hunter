@@ -1,4 +1,4 @@
-/* HUNTER drawings: the owner's bike (a black Meteor 350) and the robot built from its parts, the jungle scenes, icons and colour blocks.
+/* HUNTER drawings: the owner's bike (a black Meteor 350) and the robot built from its parts, close-up pictures of the bike, icons and colour blocks.
    Pure functions that return SVG or HTML text. Loaded before the screens that use them; look.js does the theme and the transition. */
 "use strict";
 (function(){
@@ -60,8 +60,7 @@ function draw(t,o={}){
   if(p==='S'){const u=io(seg(t,.3,.7));h+=poly('#4C5B60',[[mix(288,170,u),mix(194,146,u)],[mix(284,176,u),mix(150,138,u)],[mix(290,224,u),mix(146,138,u)],[mix(306,230,u),mix(196,146,u)]],EDGE);continue}
   if(p==='C'){const u=io(seg(t,.35,.85)),x=mix(291,200,u),y=mix(207,170,u);h+=`<circle cx="${x}" cy="${y}" r="${mix(21,20,u)}" fill="${ME}" stroke="${INK}" stroke-width="3"/><circle cx="${x}" cy="${y}" r="15" fill="#F3D27E"/><circle cx="${x-4}" cy="${y-4}" r="4" fill="${CR}"/>`;continue}
   if(p==='H'){const u=io(seg(t,.72,.98));if(u<=0)continue;const s=mix(.2,1,u),e=seg(t,.94,1);
-   h+=`<g transform="translate(200 ${mix(190,72,u).toFixed(1)}) scale(${s.toFixed(3)})">`+poly(BL,[[-28,-14],[-42,-46],[-12,-32]],EDGE)+poly(BL,[[28,-14],[42,-46],[12,-32]],EDGE)+poly(RD,[[-29,-22],[-36,-38],[-21,-31]])+poly(RD,[[29,-22],[36,-38],[21,-31]])+
-   poly(BK,[[-34,16],[-37,-8],[-29,-28],[-12,-38],[12,-38],[29,-28],[37,-8],[34,16],[17,38],[-17,38]],EDGE)+
+   h+=`<g transform="translate(200 ${mix(190,72,u).toFixed(1)}) scale(${s.toFixed(3)})">`+poly(BK,[[-34,16],[-37,-8],[-29,-28],[-12,-38],[12,-38],[29,-28],[37,-8],[34,16],[17,38],[-17,38]],EDGE)+
    // stripes from the helmet in the photo
    poly(RD,[[-4,-36],[4,-36],[0,-17]])+poly(GL,[[-22,-31],[-13,-35],[-5,-17],[-9,-16]])+poly(GL,[[22,-31],[13,-35],[5,-17],[9,-16]])+poly(RD,[[-35,-8],[-31,-18],[-20,-15],[-23,-11]])+poly(RD,[[35,-8],[31,-18],[20,-15],[23,-11]])+
    poly('#39464A',[[-28,-10],[28,-10],[24,10],[8,14],[-8,14],[-24,10]],EDGE)+`<path d="M-23-5L-5 1V6H-19ZM23-5L5 1V6H19Z" fill="${e>0?'#FFC95C':'#39464A'}"/>`+
@@ -73,17 +72,15 @@ function draw(t,o={}){
  }
  return h}
 
-/* ---------- jungle ---------- */
-const tiger=(s,x,y)=>`<g transform="translate(${x} ${y}) scale(${s})"><circle cx="-52" cy="-52" r="24" fill="#BD6A2E"/><circle cx="52" cy="-52" r="24" fill="#BD6A2E"/><circle cx="-52" cy="-52" r="12" fill="#0B1D18"/><circle cx="52" cy="-52" r="12" fill="#0B1D18"/><path d="M-78 0C-78-52-44-76 0-76S78-52 78 0C78 46 44 74 0 74S-78 46-78 0Z" fill="#D98540"/><path d="M0-76C44-76 78-52 78 0C78 46 44 74 0 74C40 60 52 30 50 0C48-40 30-66 0-76Z" fill="#BD6A2E" opacity=".55"/><path d="M-9-75L0-40 9-75ZM-34-68L-20-44-17-73ZM34-68L20-44 17-73Z" fill="#0B1D18"/><path d="M-77-10L-50-4-78 6ZM-74 20L-48 18-68 34ZM77-10L50-4 78 6ZM74 20L48 18 68 34Z" fill="#0B1D18"/><ellipse cx="-30" cy="-10" rx="17" ry="18" fill="#EFE3C4"/><ellipse cx="30" cy="-10" rx="17" ry="18" fill="#EFE3C4"/><circle cx="-27" cy="-8" r="9" fill="#0B1D18"/><circle cx="27" cy="-8" r="9" fill="#0B1D18"/><circle cx="-24" cy="-12" r="3" fill="#EFE3C4"/><circle cx="30" cy="-12" r="3" fill="#EFE3C4"/><ellipse cx="0" cy="38" rx="37" ry="27" fill="#EFE3C4"/><path d="M-13 18Q0 12 13 18Q9 32 0 33Q-9 32-13 18Z" fill="#0B1D18"/><path d="M0 32v9M0 41Q-10 52-19 44M0 41Q10 52 19 44" stroke="#0B1D18" stroke-width="4" fill="none" stroke-linecap="round"/></g>`;
-const leaf=(x,y,r,s,c,d)=>`<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})"><path d="M0 0C-34-30-34-88 0-130C34-88 34-30 0 0Z" fill="${c}"/><path d="M0 0C34-30 34-88 0-130Z" fill="${d}"/><path d="M0 0V-112" stroke="#0E2620" stroke-width="3" opacity=".45"/></g>`;
-const wrap=(h,x)=>`<svg class="jbg" height="${h}" viewBox="0 0 390 ${h}" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">${x}</svg>`;
-function jungle(h,o={}){
-  const x=o.x||290,z=o.s||.7,g=o.bike?1:z*1.15,L1='#4F8A66',L2='#3C7354',L3='#79A884';
-  return wrap(h,`<rect width="390" height="${h}" fill="#16414C"/><circle cx="318" cy="50" r="34" fill="${CR}"/><circle cx="304" cy="42" r="7" fill="#D3C49B"/><circle cx="328" cy="62" r="5" fill="#D3C49B"/><circle cx="220" cy="20" r="2.5" fill="${CR}"/><circle cx="374" cy="24" r="2" fill="${CR}"/>
-    <path d="M0 ${h-90}Q60 ${h-150} 130 ${h-104}T270 ${h-120}T390 ${h-130}V${h}H0Z" fill="#1B4F43"/><path d="M0 ${h-50}Q90 ${h-100} 200 ${h-58}T390 ${h-72}V${h}H0Z" fill="#234E3E"/>
-    ${leaf(x-84*g,h+6,-26,.95*g,L1,L2)}${leaf(x+86*g,h+8,24,1.05*g,L1,L2)}${tiger(z,x,o.y||h-60)}${o.bike?'':leaf(x-60*g,h+20,-52,.75*g,L3,L1)+leaf(x+64*g,h+20,48,.75*g,L3,L1)}`);
+/* ---------- picture headers: the bike on a night road, whole or close up ---------- */
+// [x, y, zoom, 1 = the robot]: the point of the drawing to look at; it sits at the right of the header
+const VIEW={front:[300,205,.82],tank:[214,206,1],engine:[196,292,.95],wheel:[312,320,.95],rear:[92,292,.85],bars:[262,170,1.05],helmet:[200,74,1.05,1],chest:[200,150,.75,1]};
+function road(h,view,cy){
+  const v=VIEW[view],y=cy||h*.5,g=h-26;let x=`<rect width="390" height="${h}" fill="#33444D"/><rect y="${g-14}" width="390" height="${h-g+14}" fill="#20282C"/><path d="M-10 ${h-14}H400" stroke="${CR}" stroke-width="4" stroke-dasharray="38 26" opacity=".45"/>`;
+  if(v)x+=`<circle cx="304" cy="${y}" r="${h*.62}" fill="#40555F"/><g transform="translate(304 ${y}) scale(${v[2]}) translate(${-v[0]} ${-v[1]})">${v[3]?'':BEAM}${draw(v[3]||0)}</g>`;
+  return `<svg class="jbg" height="${h}" viewBox="0 0 390 ${h}" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">${x}</svg>`;
 }
-const house=h=>wrap(h,`<rect width="390" height="${h}" fill="#16414C"/><g transform="translate(78 ${h-240}) scale(.8)"><path d="M-100 232Q60 180 190 220T390 200V300H-100Z" fill="#1B4F43"/><path d="M262 300C268 250 262 230 250 206H306C294 232 292 252 300 300Z" fill="#7A4A26"/><path d="M282 300C286 250 288 230 306 206C294 232 292 252 300 300Z" fill="#5C361A"/><g fill="#3C7354"><circle cx="226" cy="152" r="36"/><circle cx="352" cy="146" r="48"/><circle cx="280" cy="96" r="56"/></g><rect x="206" y="200" width="150" height="12" rx="6" fill="#8F5A30"/><rect x="226" y="134" width="108" height="66" fill="#EFE3C4"/><rect x="286" y="134" width="48" height="66" fill="#D3C49B"/><path d="M212 140L280 86L348 140Z" fill="#D98540"/><path d="M280 86L348 140H290Z" fill="#BD6A2E"/><rect x="242" y="150" width="28" height="26" rx="4" fill="#E3BC68"/><path d="M256 150v26M242 163h28" stroke="#0B1D18" stroke-width="3"/><path d="M296 200v-34a11 11 0 0 1 22 0v34z" fill="#234E3E"/><path d="M222 212V300M238 212V300M222 232h16M222 252h16M222 272h16" stroke="#8F5A30" stroke-width="5"/><g fill="#4F8A66"><circle cx="200" cy="184" r="22"/><circle cx="366" cy="186" r="26"/></g><path d="M-100 276Q80 250 230 278T390 270V300H-100Z" fill="#0E2620"/></g>`);
+const BEAM='<path d="M300 192L560 130V330L300 222Z" fill="#F3D27E" opacity=".2"/>';
 
 /* ---------- icons ---------- */
 const I={
@@ -109,6 +106,6 @@ function blocks(items,colors){   // items: [name, amount, text shown]
     h=col(l,f[0])+`<div style="flex:${f[1]}">${cell(r[0],q[0])}${rest.length?`<div class="brow" style="flex:${q[1]}">${rest.map((x,i)=>cell(x,w[i],1)).join('')}</div>`:''}</div>`}
   return `<div class="blocks" role="img" aria-label="${esc(label)}">${h}</div>`;
 }
-const bikeSvg=()=>`<svg class="jbike" viewBox="0 105 380 280" role="img" aria-label="Your black Meteor 350">${draw(0)}</svg>`;
-window.HunterArt={draw,seg,io,mix,jungle,house,icon,blocks,bikeSvg};
+const bikeSvg=()=>`<svg class="jbike" viewBox="0 105 380 280" role="img" aria-label="Your black Meteor 350">${BEAM}${draw(0)}</svg>`;
+window.HunterArt={draw,seg,io,mix,road,icon,blocks,bikeSvg};
 })();

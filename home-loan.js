@@ -133,7 +133,7 @@ function draw(){
 }
 const comma=i=>{const n=num(i);if(n>=0&&$(i).value.trim())$(i).value=Math.round(n).toLocaleString('en-IN')};
 
-const PAGE = `<button class="back" id="hl-back">‹ Tools</button><div class="panel" id="hl"><h2 data-scene="house">Home loan</h2>
+const PAGE = `<button class="back" id="hl-back">‹ Tools</button><div class="panel" id="hl"><h2>Home loan</h2>
   <div class="jx" aria-live="polite"><div>You pay each month</div><div class="jbig" id="hl-oEmi"></div></div>
   <div id="hl-blk"></div>
   <div class="card" style="margin-top:0" aria-live="polite">
