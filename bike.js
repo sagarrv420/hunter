@@ -51,19 +51,19 @@ const cen=p=>[p.reduce((s,q)=>s+q[0],0)/p.length,p.reduce((s,q)=>s+q[1],0)/p.len
 const clamp=x=>x<0?0:x>1?1:x,io=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,seg=(t,a,b)=>clamp((t-a)/(b-a)),mix=(a,b,t)=>a+(b-a)*t;
 const poly=(c,p,e)=>`<path d="M${p.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join('L')}Z" fill="${c}" stroke="${e||INK}" stroke-width="${e?2:2.5}" stroke-linejoin="round"/>`;
 function wheel(x,y,s,a){let sp='';for(let k=0;k<5;k++)sp+=`<path d="M-4 -8L-10 -39H10L4 -8Z" fill="${BK}" stroke="${EDGE}" stroke-width="2" transform="rotate(${k*72})"/>`;
- return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(3)}) rotate(${a.toFixed(1)})"><circle r="57" fill="#22292B"/><circle r="52" fill="none" stroke="#4A5457" stroke-width="4" stroke-dasharray="9 5"/><circle r="42" fill="#3E4B4F"/><circle r="40" fill="none" stroke="${EDGE}" stroke-width="4"/>${sp}<circle r="16" fill="none" stroke="${ME}" stroke-width="3"/><circle r="9" fill="${ME}"/></g>`}
+ return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(3)}) rotate(${a.toFixed(1)})"><g class="jw"><circle r="57" fill="#22292B"/><circle r="52" fill="none" stroke="#4A5457" stroke-width="4" stroke-dasharray="9 5"/><circle r="42" fill="#3E4B4F"/><circle r="40" fill="none" stroke="${EDGE}" stroke-width="4"/>${sp}<circle r="16" fill="none" stroke="${ME}" stroke-width="3"/><circle r="9" fill="${ME}"/></g></g>`}
 function draw(t,o={}){
  const ride=o.ride||0;let h='';
  for(const p of PARTS){
   if(p==='W0'||p==='W1'){const u=io(seg(t,.2,.8)),r=p==='W1';h+=wheel(mix(r?312:88,r?298:102,u),mix(320,150,u)-Math.sin(u*Math.PI)*22,mix(1,.66,u),ride*360/351+(r?1:-1)*u*360);continue}
   if(p==='T'){const u=seg(t,.33,.42);if(u<1)h+=`<text x="221" y="215" text-anchor="middle" font-family="Anek Latin, sans-serif" font-size="17" font-weight="800" fill="${CR}" opacity="${1-u}">HUNTER</text>`;continue}
   if(p==='S'){const u=io(seg(t,.3,.7));h+=poly('#4C5B60',[[mix(288,170,u),mix(194,146,u)],[mix(284,176,u),mix(150,138,u)],[mix(290,224,u),mix(146,138,u)],[mix(306,230,u),mix(196,146,u)]],EDGE);continue}
-  if(p==='C'){const u=io(seg(t,.35,.85)),x=mix(291,200,u),y=mix(207,170,u);h+=`<circle cx="${x}" cy="${y}" r="${mix(21,20,u)}" fill="${ME}" stroke="${INK}" stroke-width="3"/><circle cx="${x}" cy="${y}" r="15" fill="#F3D27E"/><circle cx="${x-4}" cy="${y-4}" r="4" fill="${CR}"/>`;continue}
+  if(p==='C'){const u=io(seg(t,.35,.85)),x=mix(291,200,u),y=mix(207,170,u);h+=`<circle cx="${x}" cy="${y}" r="${mix(21,20,u)}" fill="${ME}" stroke="${INK}" stroke-width="3"/><circle cx="${x}" cy="${y}" r="15" fill="#F3D27E" class="jl"/><circle cx="${x-4}" cy="${y-4}" r="4" fill="${CR}"/>`;continue}
   if(p==='H'){const u=io(seg(t,.72,.98));if(u<=0)continue;const s=mix(.2,1,u),e=seg(t,.94,1);
    h+=`<g transform="translate(200 ${mix(190,72,u).toFixed(1)}) scale(${s.toFixed(3)})">`+poly(BK,[[-34,16],[-37,-8],[-29,-28],[-12,-38],[12,-38],[29,-28],[37,-8],[34,16],[17,38],[-17,38]],EDGE)+
    // stripes from the helmet in the photo
    poly(RD,[[-4,-36],[4,-36],[0,-17]])+poly(GL,[[-22,-31],[-13,-35],[-5,-17],[-9,-16]])+poly(GL,[[22,-31],[13,-35],[5,-17],[9,-16]])+poly(RD,[[-35,-8],[-31,-18],[-20,-15],[-23,-11]])+poly(RD,[[35,-8],[31,-18],[20,-15],[23,-11]])+
-   poly('#39464A',[[-28,-10],[28,-10],[24,10],[8,14],[-8,14],[-24,10]],EDGE)+`<path d="M-23-5L-5 1V6H-19ZM23-5L5 1V6H19Z" fill="${e>0?'#FFC95C':'#39464A'}"/>`+
+   poly('#39464A',[[-28,-10],[28,-10],[24,10],[8,14],[-8,14],[-24,10]],EDGE)+`<path class="je" d="M-23-5L-5 1V6H-19ZM23-5L5 1V6H19Z" fill="${e>0?'#FFC95C':'#39464A'}"/>`+
    poly(BL,[[-20,18],[-8,20],[8,20],[20,18],[13,34],[-13,34]],EDGE)+poly(RD,[[-19,17],[-12,19],[-9,30],[-13,30]])+poly(RD,[[19,17],[12,19],[9,30],[13,30]])+`<path d="M-5 24H5M-5 29H5" stroke="${ME}" stroke-width="2.500"/></g>`;continue}
   const u=io(seg(t,...p.w)),ca=cen(p.l[0].a),cb=cen(p.l[0].b),th=p.r*Math.PI/180,c=Math.cos(-th),s=Math.sin(-th),C=Math.cos(th*u),S=Math.sin(th*u),cx=mix(ca[0],cb[0],u),cy=mix(ca[1],cb[1],u)-Math.sin(u*Math.PI)*16;
   // extra spread while folding, so that the parts visibly come apart
@@ -75,12 +75,14 @@ function draw(t,o={}){
 /* ---------- picture headers: the bike on a night road, whole or close up ---------- */
 // [x, y, zoom, 1 = the robot]: the point of the drawing to look at; it sits at the right of the header
 const VIEW={front:[300,205,.82],tank:[214,206,1],engine:[196,292,.95],wheel:[312,320,.95],rear:[92,292,.85],bars:[262,170,1.05],helmet:[200,74,1.05,1],chest:[200,150,.75,1]};
-function road(h,view,cy){
-  const v=VIEW[view],y=cy||h*.5,g=h-26;let x=`<rect width="390" height="${h}" fill="#39434A"/><rect y="${g-14}" width="390" height="${h-g+14}" fill="#1C2124"/><path d="M-10 ${h-14}H400" stroke="${CR}" stroke-width="4" stroke-dasharray="38 26" opacity=".45"/>`;
-  if(v)x+=`<circle cx="304" cy="${y}" r="${h*.62}" fill="#4A565E"/><g transform="translate(304 ${y}) scale(${v[2]}) translate(${-v[0]} ${-v[1]})">${v[3]?'':BEAM}${draw(v[3]||0)}</g>`;
+function road(h,view,cy,night){
+  const v=VIEW[view],y=cy||h*.5,g=h-26;let x=`<rect width="390" height="${h}" fill="${night?'#232B30':'#39434A'}"/><rect y="${g-14}" width="390" height="${h-g+14}" fill="#1C2124"/><path d="M-10 ${h-14}H400" stroke="${CR}" stroke-width="4" stroke-dasharray="38 26" opacity=".45" class="jroad"/>`;
+  // roadside posts slide past while the bike rides
+  if(!v)x+=`<g class="jposts">${[0,1,2,3,4,5].map(k=>`<g transform="translate(${k*130} 0)"><path d="M20 ${g-14}V${g-44}" stroke="#566269" stroke-width="5"/><path d="M20 ${g-42}v8" stroke="#E09A52" stroke-width="5"/><path d="M85 ${g-14}V${g-30}" stroke="#4A565E" stroke-width="3"/></g>`).join('')}</g>`;
+  if(v)x+=`<circle cx="304" cy="${y}" r="${h*.62}" fill="#4A565E"/><g class="jcam"><g transform="translate(304 ${y}) scale(${v[2]}) translate(${-v[0]} ${-v[1]})">${v[3]?'':BEAM}${draw(v[3]||0)}</g></g>`;
   return `<svg class="jbg" height="${h}" viewBox="0 0 390 ${h}" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">${x}</svg>`;
 }
-const BEAM='<path d="M300 192L560 130V330L300 222Z" fill="#F3D27E" opacity=".2"/>';
+const BEAM='<path class="jb" d="M300 192L560 130V330L300 222Z" fill="#F3D27E" opacity=".2"/>';
 
 /* ---------- icons ---------- */
 const I={
@@ -106,6 +108,25 @@ function blocks(items,colors){   // items: [name, amount, text shown]
     h=col(l,f[0])+`<div style="flex:${f[1]}">${cell(r[0],q[0])}${rest.length?`<div class="brow" style="flex:${q[1]}">${rest.map((x,i)=>cell(x,w[i],1)).join('')}</div>`:''}</div>`}
   return `<div class="blocks" role="img" aria-label="${esc(label)}">${h}</div>`;
 }
-const bikeSvg=()=>`<svg class="jbike" viewBox="0 105 380 280" role="img" aria-label="Your black Meteor 350">${BEAM}${draw(0)}</svg>`;
-window.HunterArt={draw,seg,io,mix,road,icon,blocks,bikeSvg};
+const bikeSvg=()=>`<button type="button" class="jbike" aria-label="Your black Meteor 350. Tap to turn it into the robot"><svg viewBox="0 105 380 280" aria-hidden="true"><g class="jsusp">${BEAM}${draw(0)}</g></svg></button>`;
+
+/* ---------- speedometer: how much of the monthly budget is used. Past 100% is the redline. ---------- */
+function gauge(o){   // {pct, amount, note, half, full}
+  const has=o.pct!=null,A0=-125,span=250,top=1.2,ang=p=>A0+Math.min(top,Math.max(0,p))/top*span,
+    pt=(a,q)=>{const t=(a-90)*Math.PI/180;return (150+q*Math.cos(t)).toFixed(1)+' '+(150+q*Math.sin(t)).toFixed(1)},
+    arc=(a,b,q)=>`M${pt(a,q)}A${q} ${q} 0 ${b-a>180?1:0} 1 ${pt(b,q)}`;
+  let t='';for(let k=0;k<=24;k++){const a=ang(k*.05),big=k%4===0;t+=`<path d="M${pt(a,118)}L${pt(a,big?100:109)}" stroke="${k>=20?'#F59A86':CR}" stroke-width="${big?4:2}" opacity="${big?1:.55}"/>`}
+  const lab=(p,x,c)=>`<text x="${pt(ang(p),82).split(' ')[0]}" y="${+pt(ang(p),82).split(' ')[1]+5}" text-anchor="middle" font-size="15" font-weight="700" fill="${c||CR}">${esc(x)}</text>`;
+  return `<svg class="jgauge" viewBox="0 0 300 262" role="img" aria-label="${has?`${Math.round(o.pct*100)}% of your monthly budget used`:'No monthly budget set'}">
+    <circle cx="150" cy="150" r="146" fill="#A9B3A0"/><circle cx="150" cy="150" r="140" fill="#566269"/><circle cx="150" cy="150" r="133" fill="#0C0F10"/>
+    <path d="${arc(A0,ang(1),126)}" fill="none" stroke="#3A4449" stroke-width="8"/><path d="${arc(ang(1),ang(top),126)}" fill="none" stroke="#B0453C" stroke-width="8"/>
+    ${has?`<path class="jarc" pathLength="1" d="${arc(A0,Math.max(A0+1,ang(o.pct)),126)}" fill="none" stroke="${o.pct>1?'#F59A86':'#E09A52'}" stroke-width="8"/>`:''}${t}
+    ${has?lab(.5,o.half)+lab(1,o.full):''}
+    <text x="150" y="204" text-anchor="middle" font-size="37" font-weight="800" fill="${CR}" class="jcount" style="font-stretch:112%">${esc(o.amount)}</text><text x="150" y="230" text-anchor="middle" font-size="16" font-weight="600" fill="#E9AC69">${esc(o.note)}</text>
+    ${has?`<g class="jneedle" style="--a:${ang(o.pct).toFixed(1)}deg"><path d="M145 150L149 44H151L155 150Z" fill="#E09A52"/><path d="M146 150V174H154V150Z" fill="#E09A52"/></g>`:''}<circle cx="150" cy="150" r="13" fill="#566269" stroke="#A9B3A0" stroke-width="3"/></svg>`;
+}
+const mini=()=>`<svg class="jmini" viewBox="0 105 380 280" aria-hidden="true">${draw(0)}</svg>`;
+/* the bike as a slider handle */
+const thumb=()=>'url("data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 105 370 280">${draw(0)}</svg>`)+'")';
+window.HunterArt={draw,seg,io,mix,road,icon,blocks,bikeSvg,gauge,mini,thumb};
 })();

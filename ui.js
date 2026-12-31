@@ -141,7 +141,7 @@ function renderHome(){
     const diff = Math.floor((new Date(t).setHours(0, 0, 0, 0) - day0) / 864e5), time = t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     return diff < 0 ? "Overdue" : diff === 0 ? "Today " + time : diff === 1 ? "Tomorrow " + time : t.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }); };
   H.innerHTML = `
-    <div class="jhero jhome">${HunterArt.road(262)}${HunterArt.bikeSvg()}
+    <div class="jhero jhome">${HunterArt.road(262, "", 0, new Date().getHours() < 6 || new Date().getHours() >= 18)}${HunterArt.bikeSvg()}
       <div class="greet">${greeting().replace(" ", "<br>")},<br>Hunter</div><div class="jday">${new Date().toLocaleDateString([], { weekday: "short", day: "numeric", month: "long" })}</div></div>
     ${probs.length ? `<div class="status h2-probs">${probs.map(([c, t], i) => `<button data-prob="${i}"><i class="dot ${c}"></i>${esc(t)}</button>`).join("")}</div>` : ""}
     ${updBanner()}
@@ -152,10 +152,9 @@ function renderHome(){
     <button class="jlink" id="editTiles">Change these buttons</button>
     ${native ? appsSection() : ""}
     ${nudges.map(([i, t, b], k) => `<div class="h2-nudge"><span aria-hidden="true">${i}</span><span style="flex:1">${esc(t)}</span><button class="chipb" data-nudge="${k}">${esc(b)}</button></div>`).join("")}
-    ${x ? `<button class="jmoney" id="dayMoney">
-        <span class="jrow"><span>Spent this month</span>${x.budget ? `<span>${x.budget.left >= 0 ? x.inr(x.budget.left) + " left" : x.inr(-x.budget.left) + " over"}</span>` : ""}</span>
-        <b>${x.inr(x.month)}</b>
-        ${x.budget ? `<span class="jbar" role="img" aria-label="${Math.round(x.budget.pct * 100)}% of budget used"><i class="${x.budget.pct >= 1 ? "over" : ""}" style="width:${Math.min(100, x.budget.pct * 100)}%"></i></span>` : ""}</button>` : ""}
+    ${x ? `<button class="jmoney" id="dayMoney"><span class="jrow"><span>Spent this month</span><span>${x.budget ? Math.round(x.budget.pct * 100) + "% of budget" : ""}</span></span>
+        ${HunterArt.gauge(x.budget ? { pct: x.budget.pct, amount: x.inr(x.month), note: x.budget.left >= 0 ? x.inr(x.budget.left) + " left" : x.inr(-x.budget.left) + " over", half: x.inrShort(x.budget.limit / 2), full: x.inrShort(x.budget.limit) }
+          : { amount: x.inr(x.month), note: "Set a budget to start the needle" })}</button>` : ""}
     <div class="jtasks">
       <div>
         <div class="h2-sub">${todayN ? `${todayN} task${todayN > 1 ? "s" : ""} due today` : open.length ? "Coming up" : "No tasks"}</div>
@@ -173,7 +172,7 @@ function renderHome(){
   H.querySelectorAll("[data-prob]").forEach(b => { const f = probs[+b.dataset.prob][2]; if (f) b.onclick = f; else b.disabled = true; });
   H.querySelectorAll("[data-nudge]").forEach(b => b.onclick = () => nudges[+b.dataset.nudge][3]());
   H.querySelectorAll("[data-tile]").forEach(b => b.onclick = () => TILES[b.dataset.tile][2]());
-  H.querySelectorAll("[data-hdone]").forEach(c => c.onchange = () => { const t = tasks.find(y => y.id === c.dataset.hdone); if (t){ t.done = true; saveTasks(); toast("Done: " + t.text); setTimeout(renderHome, 400); } });
+  H.querySelectorAll("[data-hdone]").forEach(c => c.onchange = () => { const t = tasks.find(y => y.id === c.dataset.hdone); if (t){ t.done = true; saveTasks(); toast("Done: " + t.text); setTimeout(renderHome, 850); } });
   H.querySelectorAll("[data-rec]").forEach(b => b.onclick = () => HunterExpenses.openExpense(b.dataset.rec));
   H.querySelectorAll("[data-goto]").forEach(b => b.onclick = tools("tasks"));
   const dm = $h("#dayMoney"); if (dm) dm.onclick = () => HunterExpenses.open("home");
