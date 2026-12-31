@@ -4,8 +4,8 @@
 "use strict";
 (function(){
 document.head.insertAdjacentHTML("beforeend", `<style>
-#hl{--link:var(--brand);--warn:#8A5A12;--x1:#f47230;--x2:#257de0}
-:root[data-theme="dark"] #hl{--link:var(--sage);--warn:#E0A93B;--x1:#e76624;--x2:#338ced}
+#hl{--link:var(--brand);--x1:#B9622B;--x2:#2F7C96}
+:root[data-theme="dark"] #hl{--x1:#E09A52;--x2:#6BA9BE}
 #hl .card{margin-top:10px}
 #hl .sub,#hl .hint{font-size:13.5px;color:var(--muted)}
 #hl .hint{margin-top:8px}
@@ -48,7 +48,7 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 #hl .btn{background:var(--panel2);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:9px 15px;font-size:14px;margin-top:10px}
 #hl .badge{font-size:12.5px;padding:1px 8px;border-radius:99px;background:var(--soft);color:var(--warn);font-weight:700}
 #hl summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;font:600 14px var(--head)}
-#hl summary::after{content:"Show";font:700 13.5px "Atkinson Hyperlegible",sans-serif;color:var(--link)}
+#hl summary::after{content:"Show";font:700 13.5px var(--head);color:var(--link)}
 #hl details[open] summary::after{content:"Hide"}
 #hl .rb{margin:12px 0 2px;font-weight:700}
 #hl .rl{display:grid;grid-template-columns:1fr auto 84px;gap:8px;align-items:center;padding:4px 0;margin:0;color:var(--text);font-size:14px}
@@ -102,11 +102,14 @@ function draw(){
   const bk=BANKS[$('bank').value],b=bk.bands[+$('band').value||0];
   $('rateNote').innerHTML=typed||b[1]==null?'Your own rate. Type the one the bank quoted you.':b[3]?`Changed by you ${edited[$('bank').value]}.`:`${b[2]?'<span class="badge">Estimate</span> Worked out from Union Bank’s October sheet. Ask the bank to confirm. ':bk.src+'. '}Last checked ${CHECKED}.`;
   $('amtW').textContent=words(P);
-  if(e){for(const i of['oEmi','oLeft','oTot'])$(i).textContent='—';$('oLeft').className='v';$('oShare').textContent='';for(const i of['bud','tot','totBar','what','sch'])$(i).innerHTML='';return}
+  if(e){for(const i of['oEmi','oLeft','oTot'])$(i).textContent='—';$('oLeft').className='v';$('oLeftB').hidden=false;$('blk').innerHTML='';$('oShare').textContent='';for(const i of['bud','tot','totBar','what','sch'])$(i).innerHTML='';return}
   const E=emi(P,R,Y),I=E*Y*12-P,left=x=>pay-x-oth-exp,L=left(E),known=pay>0;
   $('oEmi').textContent=rs(E);
   $('oLeftK').textContent=known&&L<0?'Short each month':'Left each month';
   $('oLeft').textContent=known?rs(Math.abs(L)):'—';$('oLeft').className='v'+(known&&L<0?' neg':'');
+  // blocks can only show a split when the pay covers everything
+  const split=known&&L>=0;$('oLeftB').hidden=split;
+  $('blk').innerHTML=split?`<div class="xp-h">Where your ${rs(pay)} pay goes</div>`+HunterArt.blocks([['Home loan',E,rs(E)],['Left for you',L,rs(L)],['Expenses',exp,rs(exp)],['Other EMIs',oth,rs(oth)]],['var(--c1)','var(--c3)','var(--c2)','var(--c5)']):'';
   $('oShare').textContent=pay>0?`This EMI takes ${Math.round(E/pay*100)}% of your take-home pay.`+(oth>0?` All your EMIs together take ${Math.round((E+oth)/pay*100)}%.`:''):'Add your take-home pay to see what is left.';
   $('bud').innerHTML=!known?'':[['Take-home pay',pay],['Home loan EMI',-E],['Other EMIs',-oth],['Expenses',-exp]].map(r=>`<div><dt>${r[0]}</dt><dd>${rs(r[1])}</dd></div>`).join('')+`<div class="tot"><dt>${L<0?'Short':'Left'}</dt><dd class="${L<0?'neg':''}">${rs(Math.abs(L))}</dd></div>`;
   $('oTot').textContent=rs(P+I);
@@ -130,12 +133,11 @@ function draw(){
 }
 const comma=i=>{const n=num(i);if(n>=0&&$(i).value.trim())$(i).value=Math.round(n).toLocaleString('en-IN')};
 
-const PAGE = `<button class="back" id="hl-back">‹ Tools</button><div class="panel" id="hl"><h2>🏠 Home loan EMI</h2>
+const PAGE = `<button class="back" id="hl-back">‹ Tools</button><div class="panel" id="hl"><h2 data-scene="house">Home loan</h2>
+  <div class="jx" aria-live="polite"><div>You pay each month</div><div class="jbig" id="hl-oEmi"></div></div>
+  <div id="hl-blk"></div>
   <div class="card" style="margin-top:0" aria-live="polite">
-    <div class="two">
-      <div><div class="k">Monthly EMI</div><div class="v" id="hl-oEmi"></div></div>
-      <div><div class="k" id="hl-oLeftK">Left each month</div><div class="v" id="hl-oLeft"></div></div>
-    </div>
+    <div id="hl-oLeftB"><div class="k" id="hl-oLeftK">Left each month</div><div class="v" id="hl-oLeft"></div></div>
     <div class="sub" id="hl-oShare" style="margin-top:6px"></div>
     <div class="err" id="hl-err"></div>
   </div>
@@ -234,7 +236,7 @@ renderTools = function(){
   if (currentPanel !== "home") return;
   const g = TV.querySelector(".tgrid");
   if (g && !g.querySelector('[data-go="loan"]')){
-    g.insertAdjacentHTML("beforeend", '<button class="tile" data-go="loan"><i>🏠</i><b>Home loan</b><span>EMI, interest and money left each month</span></button>');
+    g.insertAdjacentHTML("beforeend", '<button class="tile" data-go="loan"><i>🏠</i><b>Home loan</b><span>EMI and money left</span></button>');
     g.querySelector('[data-go="loan"]').onclick = () => openPanel("loan");
   }
 };

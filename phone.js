@@ -139,7 +139,7 @@ renderTools = function(){
   _renderTools();
   if (currentPanel === "home"){
     const g = document.querySelector("#toolsView .tgrid");
-    if (g){ g.insertAdjacentHTML("afterbegin", `<button class="tile" data-go="phone"><i>📱</i><b>Phone</b><span>${NATIVE ? "Calls, SMS, alarms, torch…" : "Get the Android app"}</span></button><button class="tile" data-go="photos"><i>🖼️</i><b>Photos</b><span>Your gallery: edit, open, share</span></button>`);
+    if (g){ g.insertAdjacentHTML("afterbegin", `<button class="tile" data-go="phone"><i>📱</i><b>Phone</b><span>${NATIVE ? "SMS, calls, OTP" : "Get the Android app"}</span></button><button class="tile" data-go="photos"><i>🖼️</i><b>Photos</b><span>Edit, open, share</span></button>`);
       g.querySelector('[data-go="phone"]').onclick = () => openPanel("phone");
       g.querySelector('[data-go="photos"]').onclick = () => { PH.sel = null; openPanel("photos"); }; }
   }

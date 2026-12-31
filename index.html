@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://image.pollinations.ai https://gen.pollinations.ai https://i.ytimg.com; media-src 'self' blob:; connect-src 'self' https: blob: data:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#F3F4EE">
+<meta name="theme-color" content="#0B1D18">
 <title>HUNTER</title>
 <link rel="manifest" href="manifest.json">
 <link href="fonts/fonts.css" rel="stylesheet">
@@ -13,26 +13,27 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{
-  --bg:#F3F4EE; --panel:#FFFFFF; --panel2:#ECEEE5; --line:#D9DCCF;
-  --text:#14160F; --muted:#5E6555;
-  --brand:#3B4220; --brand-ink:#FFFFFF; --sage:#78866B; --soft:#E3E7D6;
-  --amber:#B7791F; --ok:#3F7D3A; --warn:#B7791F; --bad:#B4372F;
+  /* colour blocks: soft on purpose, readable with cream text in both themes */
+  --c1:#8C4B2F; --c2:#20586A; --c3:#4A6636; --c4:#80601F; --c5:#713F50; --c6:#245343; --cream:#EFE3C4; --ink:#0B1D18;
+  --bg:#F1E8D0; --panel:#FBF5E4; --panel2:#E6DCBF; --line:#D2C6A3;
+  --text:#12291F; --muted:#4F6052;
+  --brand:#8C4B2F; --brand-ink:#FBF5E4; --sage:#4A6636; --soft:#DDE0BF;
+  --amber:#8A5A12; --ok:#3F7D3A; --warn:#8A5A12; --bad:#B4372F;
   --accent:var(--brand); --accent2:var(--sage);
-  --logo-bubble:#FFFFFF; --logo-edge:#000000; --logo-h:#3B4220; --logo-dot:#000000;
-  --r:16px; --head:"Sora",system-ui,sans-serif;
+  --logo-bubble:#17372D; --logo-edge:#4F8A66; --logo-h:#EFE3C4; --logo-dot:#E09A52;
+  --r:22px; --head:"Anek Latin",system-ui,sans-serif;
   color-scheme:light;
 }
 :root[data-theme="dark"]{
-  --bg:#0F100C; --panel:#181A13; --panel2:#21241B; --line:#30352A;
-  --text:#F1F2EC; --muted:#A3AA95;
-  --brand:#78866B; --brand-ink:#0F100C; --sage:#9AA88A; --soft:#262B1E;
-  --amber:#E0A93B; --ok:#8FBF7F; --warn:#E0A93B; --bad:#F07C70;
-  --logo-bubble:#000000; --logo-edge:#4B5320; --logo-h:#78866B; --logo-dot:#FFFFFF;
+  --bg:#0E2620; --panel:#17372D; --panel2:#0E2620; --line:#2F5347;
+  --text:#EFE3C4; --muted:#B4C7B6;
+  --brand:#E09A52; --brand-ink:#0B1D18; --sage:#9DB87C; --soft:#245343;
+  --amber:#E3BC68; --ok:#8FC98A; --warn:#E3BC68; --bad:#F59A86;
   color-scheme:dark;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
-  font:16px/1.5 "Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  font:16px/1.5 "Anek Latin",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 body{display:flex;flex-direction:column;height:100dvh;transition:background .2s}
 button{font:inherit;color:inherit;cursor:pointer}
 :focus-visible{outline:2px solid var(--sage);outline-offset:2px}
@@ -74,7 +75,6 @@ nav .fabwrap{flex:0 0 76px;display:flex;justify-content:center}
 .msg.note{align-self:center;background:var(--soft);color:var(--text);font-size:13px;padding:5px 12px;border-radius:14px}
 .meta{font-size:12px;color:var(--muted);margin-top:8px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .meta button{background:none;border:0;color:var(--brand);font-size:12px;padding:0;font-weight:700}
-:root[data-theme="dark"] .meta button{color:var(--sage)}
 .msg pre{background:var(--panel2);border:1px solid var(--line);padding:10px;border-radius:10px;overflow-x:auto;font-size:13px}
 .msg code{font-family:ui-monospace,Consolas,monospace;font-size:13px;background:var(--panel2);padding:1px 5px;border-radius:5px}
 .msg pre code{background:none;padding:0}
@@ -96,8 +96,6 @@ nav .fabwrap{flex:0 0 76px;display:flex;justify-content:center}
 .empty b{color:var(--text);font:700 19px var(--head);display:block;margin-bottom:6px}
 
 .voicewrap{display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:8px;text-align:center}
-#orb{width:min(76vw,290px);height:min(76vw,290px);border-radius:50%;border:0;background:none;padding:0}
-#orb canvas{width:100%;height:100%;display:block}
 #vState{color:var(--muted);min-height:22px;font:600 15px var(--head)}
 #vHeard,#vReply{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;min-height:48px;text-align:left}
 #vHeard:empty::before{content:"What you say appears here";color:var(--muted)}
@@ -137,15 +135,12 @@ input[type=range]{accent-color:var(--brand);padding:0}
 .seg button.on{background:var(--panel);color:var(--text);font-weight:700;box-shadow:0 1px 2px #0002}
 
 .hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 0 4px}
-#homeScope{width:64px;height:64px;padding:0;border-radius:50%}
-#homeScope canvas{width:100%;height:100%;display:block}
 .greet{font:700 25px var(--head);margin:8px 0 2px;letter-spacing:-.01em}
 .status{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:8px}
 .status span{display:flex;align-items:center;gap:6px;font-size:12.5px;background:var(--panel);border:1px solid var(--line);padding:5px 11px;border-radius:16px}
 .qgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}
 .qa{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:13px 6px;display:flex;flex-direction:column;align-items:center;gap:7px;font-size:13px;text-align:center}
 .qa .ic{width:40px;height:40px;border-radius:12px;background:var(--soft);display:grid;place-items:center;color:var(--brand)}
-:root[data-theme="dark"] .qa .ic{color:var(--sage)}
 .qa svg{width:22px;height:22px}
 .apgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 6px;margin-top:12px}
 .ap{position:relative;background:none;border:0;color:var(--text);display:flex;flex-direction:column;align-items:center;gap:5px;font-size:12px;padding:2px;min-width:0}
@@ -163,36 +158,22 @@ input[type=range]{accent-color:var(--brand);padding:0}
 .ap-list{max-height:55vh;overflow:auto;margin-top:6px}
 .section-title{font:600 15px var(--head);margin:20px 2px 8px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.h2-top{display:flex;align-items:center;gap:12px;padding:4px 2px 0}.h2-top>div{flex:1;min-width:0}
-.h2-greet{font-size:24px;margin:0 0 2px}
-.h2-orb{width:64px;height:64px;flex:0 0 64px;border-radius:50%;border:1px solid var(--line);background:var(--panel);padding:0;overflow:hidden}
-.h2-orb canvas{width:100%;height:100%}
 .h2-probs{justify-content:flex-start;margin-top:10px}.h2-probs button{display:flex;align-items:center;gap:6px;font:inherit;font-size:12.5px;color:var(--text);background:var(--panel);border:1px solid var(--line);padding:6px 11px;border-radius:16px;min-height:32px}
 .h2-ask{display:flex;gap:8px;align-items:center;margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:5px 5px 5px 16px}
 .h2-ask input{flex:1;border:0;background:transparent;color:var(--text);font:inherit;font-size:15px;min-width:0;outline:0;padding:8px 0}
 .h2-mic{width:42px;height:42px;flex:0 0 42px;border-radius:50%;border:0;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center}.h2-mic svg{width:20px;height:20px}
 .h2-nudge{display:flex;gap:10px;align-items:center;margin-top:10px;padding:10px 12px;background:var(--soft);border-radius:14px;font-size:14px}
 .h2-day{display:flex;flex-direction:column;gap:12px}
-.h2-money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;background:none;border:0;padding:0;color:var(--text);text-align:left;font:inherit;align-items:center}
-.h2-fig{display:flex;flex-direction:column;gap:2px}.h2-fig .k{font-size:12px;color:var(--muted)}.h2-fig b{font:700 19px var(--head);font-variant-numeric:tabular-nums}
-.h2-ring{flex-direction:row;align-items:center;gap:6px}.h2-ring .k{font-size:12px;line-height:1.2}
-.h2-bars{display:flex;gap:6px;align-items:flex-end;height:54px}
-.h2-bars span{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px}
-.h2-bars i{display:block;width:100%;max-width:22px;background:var(--sage);border-radius:4px 4px 0 0;opacity:.55}.h2-bars i.t{opacity:1;background:var(--brand)}
-:root[data-theme="dark"] .h2-bars i.t{background:var(--sage)}
-.h2-bars small{font-size:10.5px;color:var(--muted)}
 .h2-tasks{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:6px}
 .h2-sub{font-size:12.5px;color:var(--muted);font-weight:700}
 .h2-task{display:flex;gap:10px;align-items:center;min-height:36px;font-size:14.5px}.h2-task input{width:20px;height:20px;flex:0 0 20px;margin:0}
 .h2-task span:nth-child(2){flex:1}.h2-task .when{font-size:12px;font-weight:700;color:var(--brand);background:var(--soft);padding:3px 8px;border-radius:9px;white-space:nowrap}
-:root[data-theme="dark"] .h2-task .when{color:var(--sage)}
 .h2-bill{display:flex;gap:10px;align-items:center;font-size:14px}
 .h2-rec{display:flex;gap:12px;align-items:center;width:100%;background:none;border:0;border-top:1px solid var(--line);padding:10px 0;color:var(--text);font:inherit;text-align:left}
 .h2-rec:first-child{border-top:0;padding-top:0}.h2-rec small{color:var(--muted);font-size:12px}.h2-rec b{font-variant-numeric:tabular-nums}
 .upnext .it{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
 .upnext .it:first-child{border-top:0}
 .upnext .when{font-size:12.5px;font-weight:700;color:var(--brand);background:var(--soft);padding:3px 9px;border-radius:10px;white-space:nowrap}
-:root[data-theme="dark"] .upnext .when{color:var(--sage)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -227,8 +208,8 @@ input[type=range]{accent-color:var(--brand);padding:0}
   <!-- VOICE -->
   <section class="view" id="voiceView">
     <div class="voicewrap">
-      <button id="orb"><canvas id="orbCanvas"></canvas></button>
-      <div id="vState">Tap the orb and speak</div>
+      <button id="orb" aria-label="Talk to HUNTER"></button>
+      <div id="vState">Tap the robot and speak</div>
       <div class="row">
         <select id="vLang" style="width:auto">
           <option value="en-IN">English (India)</option>
@@ -241,7 +222,7 @@ input[type=range]{accent-color:var(--brand);padding:0}
       </div>
       <div id="vHeard"></div>
       <div id="vReply"></div>
-      <div class="sub">Conversation mode keeps listening after each reply. Tap the orb to stop.</div>
+      <div class="sub">Conversation mode keeps listening after each reply. Tap the robot to stop.</div>
     </div>
   </section>
 
@@ -397,6 +378,7 @@ input[type=range]{accent-color:var(--brand);padding:0}
 <div id="toast"></div>
 
 <script src="app.js"></script>
+<script src="bike.js"></script>
 <script src="tools.js"></script>
 <script src="phone.js"></script>
 <script src="ledger.js"></script>
@@ -404,5 +386,6 @@ input[type=range]{accent-color:var(--brand);padding:0}
 <script src="home-loan.js"></script>
 <script src="sync.js"></script>
 <script src="ui.js"></script>
+<script src="look.js"></script>
 </body>
 </html>

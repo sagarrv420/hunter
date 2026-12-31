@@ -54,7 +54,7 @@ Later, to tighten security, change `OLLAMA_ORIGINS` from `*` to `https://<your-u
 
 ## E. Using it
 - **Chat tab**: type, or tap 🎤 to dictate. Every reply shows which brain answered and how long it took.
-- **Voice tab**: tap the orb, speak, and HUNTER answers out loud. Pick English, Hindi, Telugu or Kannada as the language you'll speak. Turn on **Conversation mode** for back-and-forth talk.
+- **Voice tab**: tap the robot, speak, and HUNTER answers out loud. Pick English, Hindi, Telugu or Kannada as the language you'll speak. Turn on **Conversation mode** for back-and-forth talk.
 - **Dashboard tab**: shows whether the laptop is online, replies today, fallbacks, the status and last error for each provider, and the last 7 days of use.
 - **Settings tab**: change the brain mode, set the auto order, add keys, and export or import settings. The exported file contains your keys, so keep it private.
 

@@ -340,7 +340,7 @@ async function voiceLoop(){
     $("#vReply").textContent = plain(reply);
     orbState("speaking", "Speaking…");
     await speak(reply);
-    if (!S.voiceLoop){ voiceOn = false; orbState("", "Tap the orb to talk again"); return; }
+    if (!S.voiceLoop){ voiceOn = false; orbState("", "Tap the robot to talk again"); return; }
   }
 }
 $("#dictBtn").onclick = async () => {

@@ -445,8 +445,8 @@ async function addReceipt(expenseId, blob){
 
 /* ======================= UI ======================= */
 document.head.insertAdjacentHTML("beforeend", `<style>
-#xp{--x1:#f47230;--x2:#257de0}
-:root[data-theme="dark"] #xp{--x1:#e76624;--x2:#338ced}
+#xp{--x1:#B9622B;--x2:#2F7C96}
+:root[data-theme="dark"] #xp{--x1:#E09A52;--x2:#6BA9BE}
 .xp-tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0 12px;margin:0 -2px}
 .xp-tabs button{flex:0 0 auto}
 .xp-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -504,7 +504,8 @@ let view = { tab: "home", more: false, q: "", cat: "", from: "", to: "", tag: ""
 const TABS = [["home", "Overview"], ["ledger", "Ledger"], ["calendar", "Calendar"], ["reports", "Reports"], ["budgets", "Budgets"], ["recurring", "Recurring"], ["more", "Export & sync"]];
 
 function shell(inner){
-  return backBtn + `<div class="panel" id="xp"><h2>💰 Expenses</h2>
+  return backBtn + `<div class="panel" id="xp"><h2>Expenses</h2>
+    ${view.tab === "home" ? `<div class="jx"><div>${monthName(startOfMonth(Date.now()))}</div><div class="jbig">${inr(totalsNow().month)}</div></div>` : ""}
     <div class="xp-tabs">${TABS.map(([k, l]) => `<button class="chipb ${view.tab === k ? "on" : ""}" data-xtab="${k}">${l}</button>`).join("")}</div>
     ${inner}</div>`;
 }
@@ -538,10 +539,10 @@ function homeView(){
   const t = totalsNow(), m0 = startOfMonth(Date.now()), month = inRange(m0, addMonths(m0, 1));
   const recent = live().sort((a, b) => b.transaction_datetime - a.transaction_datetime).slice(0, 5);
   const sug = suggestions(), det = detectRecurring(), bud = budgetStatus(m0).find(s => !s.b.category_id);
-  let html = `<div class="xp-tiles">
-      <div class="xp-tile"><div class="k">Today</div><div class="v">${inr(t.today)}</div></div>
-      <div class="xp-tile"><div class="k">This week</div><div class="v">${inr(t.week)}</div></div>
-      <div class="xp-tile"><div class="k">This month</div><div class="v">${inr(t.month)}</div></div></div>
+  const cats = byCat(month), top = cats.slice(0, cats.length > 5 ? 4 : 5).map(([k, v]) => [catOf(k).category_name, v, inr(v)]);
+  if (cats.length > 5){ const o = cats.slice(4).reduce((s, c) => s + c[1], 0); top.push(["Other", o, inr(o)]); }
+  let html = `<div class="xp-now"><span>Today <b>${inr(t.today)}</b></span><span>This week <b>${inr(t.week)}</b></span></div>
+    ${HunterArt.blocks(top)}
     ${bud ? `<div class="sub" style="margin-top:8px">Monthly budget: ${inr(bud.spent)} of ${inr(bud.b.amount_limit)} · <b style="color:${bud.pct >= 1 ? "var(--bad)" : bud.pct >= .8 ? "var(--warn)" : "var(--ok)"}">${bud.left >= 0 ? inr(bud.left) + " left" : inr(-bud.left) + " over"}</b></div>` : ""}
     <button class="btn primary xp-add" data-xadd>＋ Add expense</button>
     ${syncLine()}`;
@@ -555,7 +556,7 @@ function homeView(){
   if (det.length) html += `<div class="xp-h">Possible monthly payments <small>needs your OK</small></div><button class="chipb" data-xtab="recurring">Review ${det.length} suggestion${det.length > 1 ? "s" : ""}</button>`;
   html += `<div class="xp-h">Recent <button class="chipb" data-xtab="ledger">Ledger</button></div>
     ${recent.length ? recent.map(rowHtml).join("") : '<div class="xp-empty">No expenses yet. Tap <b>Add expense</b> to record your first one.</div>'}
-    <div class="xp-h">This month by category <small>${inr(t.month)}</small></div>${catBars(month, t.month)}`;
+    ${cats.length > 5 ? `<div class="xp-h">This month by category <small>${inr(t.month)}</small></div>${catBars(month, t.month)}` : ""}`;
   html += view.more ? detailHtml() : `<button class="chipb" data-xmore style="margin-top:12px">Show detailed analytics</button>`;
   return html;
 }
@@ -731,6 +732,7 @@ function render(){
   const body = { home: homeView, ledger: ledgerView, calendar: calendarView, reports: reportsView, budgets: budgetsView, recurring: recurringView, more: moreView, suggest: suggestView, dups: dupView }[view.tab] || homeView;
   const y = TV.scrollTop;
   TV.innerHTML = shell(body());
+  if (window.HunterLook) HunterLook.dress();   // adds the picture header first, so the scroll position fits
   TV.scrollTop = y;
   bindTools(); bind();
 }

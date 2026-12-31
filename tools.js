@@ -354,9 +354,9 @@ function renderTools(){
   if (P === "home"){
     const open = tasks.filter(t => !t.done).length;
     TV.innerHTML = `<div class="tgrid">
-      <button class="tile" data-go="image"><i>🎨</i><b>Image Studio</b><span>Create images & logos, edit photos, video frames</span></button>
-      <button class="tile" data-go="work"><i>💼</i><b>Work tools</b><span>Excel VBA, Power BI DAX, data prep</span></button>
-      <button class="tile" data-go="tasks"><i>✅</i><b>Tasks</b><span>${open} open · phone reminders</span></button>
+      <button class="tile" data-go="image"><i>🎨</i><b>Image Studio</b><span>Create and edit</span></button>
+      <button class="tile" data-go="work"><i>💼</i><b>Work tools</b><span>Excel, Power BI</span></button>
+      <button class="tile" data-go="tasks"><i>✅</i><b>Tasks</b><span>${open} open</span></button>
       <button class="tile" data-go="memory"><i>🧠</i><b>Memory & Notes</b><span>${memory.length} facts · ${notes.length} notes</span></button>
     </div>
     <div class="card" style="margin-top:10px"><h3>Quick tips</h3><div class="sub">

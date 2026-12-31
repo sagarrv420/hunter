@@ -301,8 +301,8 @@ async function loadAll(force){
 /* ======================= UI ======================= */
 const box = document.createElement("div"); box.id = "ledgerBox";   // shown in Tools → Spends
 document.head.insertAdjacentHTML("beforeend", `<style>
-#ledgerBox{margin-bottom:12px;--out:#f47230;--in:#257de0}
-:root[data-theme="dark"] #ledgerBox{--out:#e76624;--in:#338ced}
+#ledgerBox{margin-bottom:12px;--out:#B9622B;--in:#2F7C96}
+:root[data-theme="dark"] #ledgerBox{--out:#E09A52;--in:#6BA9BE}
 .lg-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .lg-tile{background:var(--panel2);border-radius:14px;padding:11px 12px}
 .lg-tile .k{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
@@ -495,7 +495,7 @@ renderTools = function(){
     if (g){
       const m = monthKey(Date.now());
       const out = LEDGER.filter(t => t.type === "debit" && !t.cur && monthKey(t.date) === m).reduce((a, t) => a + t.amount, 0);
-      g.insertAdjacentHTML("beforeend", `<button class="tile" data-go="spend"><i>💸</i><b>Spends</b><span>${LEDGER.length ? "₹" + Math.round(out).toLocaleString("en-IN") + " out this month" : "Money in & out, by platform"}</span></button>`);
+      g.insertAdjacentHTML("beforeend", `<button class="tile" data-go="spend"><i>💸</i><b>Spends</b><span>${LEDGER.length ? "₹" + Math.round(out).toLocaleString("en-IN") + " out this month" : "Money in and out"}</span></button>`);
       g.querySelector('[data-go="spend"]').onclick = () => openPanel("spend");
     }
   }

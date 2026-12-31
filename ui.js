@@ -1,4 +1,4 @@
-/* HUNTER v0.5 UI: Pulse orb, light/dark theme, home screen, suggestions, haptics. Loaded last. */
+/* HUNTER v0.5 UI: light/dark theme, home screen, suggestions, haptics. */
 "use strict";
 
 /* ---------- restyle tool panels (overrides styles injected by tools.js / phone.js) ---------- */
@@ -10,7 +10,6 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 .chipb{background:var(--panel2);border:1px solid var(--line);border-radius:18px;padding:7px 13px;font-size:13.5px;color:var(--text)}
 .chipb.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
 .back{color:var(--brand);font-weight:700}
-:root[data-theme="dark"] .back{color:var(--sage)}
 .panel h2{font:700 21px var(--head)}
 .otp{font-family:var(--head);color:var(--brand)}
 .attbar{background:var(--panel)}
@@ -23,8 +22,8 @@ function applyTheme(){
   const t = S.theme || "system";
   const dark = t === "dark" || (t === "system" && mq.matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  document.querySelector('meta[name="theme-color"]').content = dark ? "#0F100C" : "#F3F4EE";
-  if (typeof NATIVE !== "undefined" && NATIVE) hp("bars", { color: dark ? "#0F100C" : "#F3F4EE", light: !dark }).catch(() => {});
+  // the top and bottom bars stay dark in both themes
+  if (typeof NATIVE !== "undefined" && NATIVE) hp("bars", { color: "#0B1D18", light: false }).catch(() => {});
 }
 mq.addEventListener && mq.addEventListener("change", applyTheme);
 applyTheme();
@@ -54,73 +53,6 @@ document.getElementById("fab").onclick = () => {
   if (!voiceOn) document.getElementById("orb").click();
 };
 
-/* ---------- Pulse orb (signature element) ---------- */
-const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-window.__scope = "idle";
-const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const LOGO_PATHS = { h: new Path2D("M24 58 V22 M24 41 C34 29 48 53 60 41 M60 58 V26") };
-function drawScope(cv, t, showLabel){
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  const w = cv.clientWidth, h = cv.clientHeight; if (!w) return;
-  if (cv.width !== Math.round(w * dpr)){ cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-  const x = cv.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, h);
-  const cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 4;
-  const st = window.__scope || "idle"; const T = reduceMotion ? 0 : t;
-  const brand = css("--brand"), sage = css("--sage"), soft = css("--soft"), amber = css("--amber"), panel = css("--panel"), line = css("--line");
-  // outer soft halo rings (breathing)
-  const breathe = 1 + Math.sin(T / 900) * .025;
-  x.fillStyle = soft; x.beginPath(); x.arc(cx, cy, R * breathe, 0, 7); x.fill();
-  if (st === "listening"){
-    for (let k = 0; k < 3; k++){
-      const p = ((T / 1400) + k / 3) % 1;
-      x.strokeStyle = sage; x.globalAlpha = 1 - p; x.lineWidth = 3;
-      x.beginPath(); x.arc(cx, cy, R * (.55 + p * .45), 0, 7); x.stroke();
-    }
-    x.globalAlpha = 1;
-  }
-  // core disc
-  const coreR = R * .58 * (st === "listening" ? 1 + Math.sin(T / 160) * .03 : 1);
-  x.fillStyle = panel; x.strokeStyle = line; x.lineWidth = 1.5;
-  x.beginPath(); x.arc(cx, cy, coreR, 0, 7); x.fill(); x.stroke();
-  if (st === "thinking"){
-    const a = T / 300; x.strokeStyle = amber; x.lineWidth = 5; x.lineCap = "round";
-    x.beginPath(); x.arc(cx, cy, coreR + 10, a, a + 1.6); x.stroke();
-    x.beginPath(); x.arc(cx, cy, coreR + 10, a + Math.PI, a + Math.PI + .9); x.stroke();
-  }
-  if (st === "speaking"){
-    x.strokeStyle = brand; x.lineWidth = 3; x.beginPath();
-    for (let d = 0; d <= 360; d += 3){
-      const ang = d * Math.PI / 180, amp = (Math.sin(d * .19 + T / 80) * Math.sin(d * .05 + T / 260)) * R * .09;
-      const rr = coreR + 12 + amp, px = cx + Math.cos(ang) * rr, py = cy + Math.sin(ang) * rr;
-      d ? x.lineTo(px, py) : x.moveTo(px, py);
-    }
-    x.closePath(); x.stroke();
-  }
-  // logo trail H in the centre (draws itself on load, then idles)
-  const s = coreR / 46; x.save(); x.translate(cx - 42 * s, cy - 40 * s); x.scale(s, s);
-  x.strokeStyle = st === "thinking" ? amber : brand; x.lineWidth = 7; x.lineCap = "round"; x.lineJoin = "round";
-  const prog = reduceMotion ? 1 : Math.min(1, (t - (window.__orbStart || (window.__orbStart = t))) / 1200);
-  x.setLineDash([140 * prog, 400]); x.stroke(LOGO_PATHS.h); x.setLineDash([]);
-  x.fillStyle = panel; x.lineWidth = 3; x.beginPath(); x.arc(24, 58, 4.5, 0, 7); x.fill(); x.stroke();
-  x.fillStyle = st === "idle" ? css("--text") : (st === "listening" ? sage : st === "speaking" ? brand : amber);
-  const bob = st === "idle" ? Math.sin(T / 600) * 1.5 : 0;
-  if (prog >= 1){ x.beginPath(); x.arc(60, 17 + bob, 5.5, 0, 7); x.fill(); }
-  x.restore();
-  // brains online: small dots around the bottom
-  const brains = [["Laptop", (PROV.anythingllm.ready() || PROV.ollama.ready()), laptopOnline === true], ["Groq", PROV.groq.ready(), true], ["Gemini", PROV.gemini.ready(), true]].filter(b => b[1]);
-  brains.forEach((b, i) => {
-    const ang = Math.PI / 2 + (i - (brains.length - 1) / 2) * .38, bx = cx + Math.cos(ang) * R * .8, by = cy + Math.sin(ang) * R * .8;
-    x.fillStyle = b[2] ? css("--ok") : css("--muted"); x.beginPath(); x.arc(bx, by, 4, 0, 7); x.fill();
-  });
-}
-function scopeLoop(t){
-  const vis = id => { const v = document.getElementById(id); return v && v.classList.contains("active"); };
-  if (vis("voiceView")) drawScope(document.getElementById("orbCanvas"), t, true);
-  if (vis("homeView")){ const c = document.getElementById("homeCanvas"); if (c) drawScope(c, t, true); }
-  requestAnimationFrame(scopeLoop);
-}
-requestAnimationFrame(scopeLoop);
-
 /* ---------- home ---------- */
 const ICON = {
   otp: '<path d="M7 11V7a5 5 0 0 1 10 0v4"/><rect x="4" y="11" width="16" height="10" rx="2"/>',
@@ -137,9 +69,7 @@ const svg = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 let homeBattery = null;
 function greeting(){
   const h = new Date().getHours();
-  const part = h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
-  const away = Date.now() - LS.get("hunter.lastActive", 0) > 15 * 60 * 1000;
-  return part + ", " + (away ? "Hunter" : "H");
+  return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 function goChat(cmd){
   navBtn("chatView").click();
@@ -172,12 +102,6 @@ function myTiles(native){
   const avail = k => TILES[k] && (native || !TILES[k][3]);
   const saved = (S.homeTiles || []).filter(avail);
   return (saved.length ? saved : DEFAULT_TILES[native ? "native" : "web"]).slice(0, 6);
-}
-function ring(pct){
-  const p = Math.max(0, Math.min(1, pct)), c = 2 * Math.PI * 17, col = pct >= 1 ? "var(--bad)" : pct >= .8 ? "var(--warn)" : "var(--ok)";
-  return `<svg viewBox="0 0 40 40" width="46" height="46" role="img" aria-label="${Math.round(pct * 100)}% of budget used"><circle cx="20" cy="20" r="17" fill="none" stroke="var(--panel2)" stroke-width="5"/>
-    <circle cx="20" cy="20" r="17" fill="none" stroke="${col}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(p * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 20 20)"/>
-    <text x="20" y="24" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">${Math.round(pct * 100)}%</text></svg>`;
 }
 function homeNudges(x, native){
   const h = new Date().getHours(), out = [];
@@ -213,32 +137,27 @@ function renderHome(){
   const open = tasks.filter(t => !t.done).sort((a, b) => (a.due || 9e15) - (b.due || 9e15));
   const todayN = open.filter(t => t.due && t.due <= end.getTime()).length;
   const tiles = myTiles(native), probs = homeProblems(native), nudges = homeNudges(x, native);
-  const h = new Date().getHours(), part = h < 12 ? "morning" : h < 17 ? "day" : "evening";
   const fmt = d => { const t = new Date(d), day0 = new Date(); day0.setHours(0, 0, 0, 0);
     const diff = Math.floor((new Date(t).setHours(0, 0, 0, 0) - day0) / 864e5), time = t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     return diff < 0 ? "Overdue" : diff === 0 ? "Today " + time : diff === 1 ? "Tomorrow " + time : t.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }); };
-  const max7 = x ? Math.max(1, ...x.week7.map(d => d.amount)) : 1;
   H.innerHTML = `
-    <div class="h2-top">
-      <div><div class="greet h2-greet">${greeting()}</div><div class="sub">${new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</div></div>
-      <button class="h2-orb" id="homeScope" aria-label="Talk to HUNTER"><canvas id="homeCanvas"></canvas></button>
-    </div>
+    <div class="jhero jhome">${HunterArt.jungle(230, { x: 262, y: 84, s: .6, bike: 1 })}${HunterArt.bikeSvg()}
+      <div class="greet">${greeting().replace(" ", "<br>")},<br>Hunter</div><div class="jday">${new Date().toLocaleDateString([], { weekday: "short", day: "numeric", month: "long" })}</div></div>
     ${probs.length ? `<div class="status h2-probs">${probs.map(([c, t], i) => `<button data-prob="${i}"><i class="dot ${c}"></i>${esc(t)}</button>`).join("")}</div>` : ""}
     ${updBanner()}
     <form class="h2-ask" id="homeAsk"><label for="homeAskIn" class="vh">Log an expense or ask HUNTER</label>
       <input id="homeAskIn" autocomplete="off" placeholder="“lunch 220” or ask anything…" enterkeyhint="send">
       <button type="button" class="h2-mic" id="homeMic" aria-label="Speak">${svg('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>')}</button></form>
-    <div class="section-title" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center">Quick actions <button class="chipb" id="editTiles">Edit</button></div>
     <div class="qgrid">${tiles.map(k => `<button class="qa" data-tile="${k}"><span class="ic">${svg(ICON[TILES[k][0]])}</span>${TILES[k][1]}</button>`).join("")}</div>
+    <button class="jlink" id="editTiles">Change these buttons</button>
     ${native ? appsSection() : ""}
     ${nudges.map(([i, t, b], k) => `<div class="h2-nudge"><span aria-hidden="true">${i}</span><span style="flex:1">${esc(t)}</span><button class="chipb" data-nudge="${k}">${esc(b)}</button></div>`).join("")}
-    <div class="section-title">Your ${part}</div>
-    <div class="card h2-day">
-      ${x ? `<button class="h2-money" id="dayMoney" aria-label="Open Expenses">
-          <span class="h2-fig"><span class="k">This month</span><b>${x.inr(x.month)}</b></span>
-          ${x.budget ? `<span class="h2-fig h2-ring">${ring(x.budget.pct)}<span class="k">${x.budget.left >= 0 ? x.inrShort(x.budget.left) + " left" : x.inrShort(-x.budget.left) + " over"}</span></span>` : ""}
-        </button>` : ""}
-      <div class="h2-tasks">
+    ${x ? `<button class="jmoney" id="dayMoney">
+        <span class="jrow"><span>Spent this month</span>${x.budget ? `<span>${x.budget.left >= 0 ? x.inr(x.budget.left) + " left" : x.inr(-x.budget.left) + " over"}</span>` : ""}</span>
+        <b>${x.inr(x.month)}</b>
+        ${x.budget ? `<span class="jbar" role="img" aria-label="${Math.round(x.budget.pct * 100)}% of budget used"><i class="${x.budget.pct >= 1 ? "over" : ""}" style="width:${Math.min(100, x.budget.pct * 100)}%"></i></span>` : ""}</button>` : ""}
+    <div class="jtasks">
+      <div>
         <div class="h2-sub">${todayN ? `${todayN} task${todayN > 1 ? "s" : ""} due today` : open.length ? "Coming up" : "No tasks"}</div>
         ${open.slice(0, 3).map(t => `<label class="h2-task"><input type="checkbox" data-hdone="${esc(t.id)}"><span>${esc(t.text)}</span>${t.due ? `<span class="when">${fmt(t.due)}</span>` : ""}</label>`).join("")
           || '<div class="sub">Say "remind me to…" to add one.</div>'}
@@ -246,10 +165,10 @@ function renderHome(){
       </div>
       ${x && x.bills.length ? `<div class="h2-tasks">${x.bills.map(b => `<div class="h2-bill"><span aria-hidden="true">🔁</span><span style="flex:1">${esc(b.description)} · due ${b.today ? "today" : "tomorrow"}</span><b>${x.inr(b.amount)}</b></div>`).join("")}</div>` : ""}
     </div>
-    ${x && x.monthRecent.length ? `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center">This month's spends <button class="chipb" id="allSpends">All ${x.monthCount}</button></div>
-      <div class="card">${x.monthRecent.map(r => `<button class="h2-rec" data-rec="${esc(r.id)}"><span aria-hidden="true">${r.icon}</span><span style="flex:1">${esc(r.description)}<br><small>${x.fmtDay(r.at)} ${x.fmtTime(r.at)}</small></span><b>${x.inr(r.amount)}</b></button>`).join("")}</div>` : ""}`;
+    ${x && x.monthRecent.length ? `<div class="jspends"><div class="section-title" style="display:flex;justify-content:space-between;align-items:center">This month's spends <button class="chipb" id="allSpends">All ${x.monthCount}</button></div>
+      <div class="card">${x.monthRecent.map(r => `<button class="h2-rec" data-rec="${esc(r.id)}"><span aria-hidden="true">${r.icon}</span><span style="flex:1">${esc(r.description)}<br><small>${x.fmtDay(r.at)} ${x.fmtTime(r.at)}</small></span><b>${x.inr(r.amount)}</b></button>`).join("")}</div></div>` : ""}`;
   const $h = s => H.querySelector(s);
-  $h("#homeScope").onclick = $h("#homeMic").onclick = () => document.getElementById("fab").click();
+  $h("#homeMic").onclick = () => document.getElementById("fab").click();
   $h("#homeAsk").onsubmit = ev => { ev.preventDefault(); const t = $h("#homeAskIn").value.trim(); if (t) runCmd(t); };
   H.querySelectorAll("[data-prob]").forEach(b => { const f = probs[+b.dataset.prob][2]; if (f) b.onclick = f; else b.disabled = true; });
   H.querySelectorAll("[data-nudge]").forEach(b => b.onclick = () => nudges[+b.dataset.nudge][3]());
