@@ -25,6 +25,7 @@ const CATS0 = [
   { category_id: "other", category_name: "Other / Miscellaneous", icon: "📦" }
 ];
 const SAME = { rent: /^(house )?rent\b|^housing/, subs: /^subscription/, fun: /^entertainment/, health: /^(health|medical)/, education: /^education/, loans: /^(loan|emi)/ };   // names you may already have added yourself
+const PAY = { card: "Card", cash: "Cash", other: "Other" };   // how it was paid; older spends have none
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const rupees = p => (p / 100);
 const inr = p => { const v = Math.round(p) / 100; return "₹" + v.toLocaleString("en-IN", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
@@ -145,7 +146,7 @@ async function saveExpense(fields, existing){
     transaction_datetime: fields.transaction_datetime || now,
     updated_at: now, version: (e.version || 0) + 1, sync_status: "pending"
   });
-  for (const k of ["source", "source_ref", "recurring_rule_id", "occurrence_key", "receipt_ids"]) if (k in fields) e[k] = fields[k];
+  for (const k of ["source", "source_ref", "recurring_rule_id", "occurrence_key", "receipt_ids", "pay_by"]) if (k in fields) e[k] = fields[k];
   await put("expenses", e);
   const i = EXP.findIndex(x => x.expense_id === e.expense_id); if (i >= 0) EXP[i] = e; else EXP.push(e);
   if (e.source !== "recurring" && norm(e.description)) learn(e.description, e.category_id);
@@ -594,7 +595,7 @@ function rowHtml(e){
     (e.receipt_ids || []).length ? '<span class="xp-badge">🧾 receipt</span>' : "", e.sync_status === "error" ? '<span class="xp-badge" style="color:var(--bad)">sync error</span>' : ""].join("");
   return `<button class="xp-row" data-xopen="${e$(e.expense_id)}"><span class="ic" aria-hidden="true">${c.icon}</span>
     <b>${e$(e.description || c.category_name)}</b><span class="v">${inr(e.amount)}</span>
-    <span class="s">${e$(c.category_name)} · ${fmtDay(e.transaction_datetime)} ${fmtTime(e.transaction_datetime)}${(e.tags || []).map(t => ` · #${e$(t)}`).join("")} ${badges}</span></button>`;
+    <span class="s">${e$(c.category_name)} · ${fmtDay(e.transaction_datetime)} ${fmtTime(e.transaction_datetime)}${PAY[e.pay_by] ? " · " + PAY[e.pay_by] : ""}${(e.tags || []).map(t => ` · #${e$(t)}`).join("")} ${badges}</span></button>`;
 }
 function catBars(list, total){
   const rows = byCat(list); if (!rows.length) return '<div class="xp-empty">No spending in this period.</div>';
@@ -657,7 +658,7 @@ function filtered(){
   const q = norm(view.q), from = view.from ? new Date(view.from + "T00:00").getTime() : 0, to = view.to ? new Date(view.to + "T00:00").getTime() + DAY : Infinity;
   return live().filter(e => (!view.cat || e.category_id === view.cat) && e.transaction_datetime >= from && e.transaction_datetime < to
     && (!view.tag || (e.tags || []).includes(view.tag))
-    && (!q || norm([e.description, e.notes, (e.tags || []).join(" "), catOf(e.category_id).category_name].join(" ")).includes(q)))
+    && (!q || norm([e.description, e.notes, (e.tags || []).join(" "), PAY[e.pay_by], catOf(e.category_id).category_name].join(" ")).includes(q)))
     .sort((a, b) => b.transaction_datetime - a.transaction_datetime);
 }
 function ledgerView(){
@@ -969,6 +970,7 @@ async function openSheet(e, preset){
     <label>Category</label><div class="xp-chips" id="xc">${activeCats().concat(CATS.filter(c => !c.is_active && c.category_id === v.category_id)).map(c => `<button class="chipb ${v.category_id === c.category_id ? "on" : ""}" data-c="${c.category_id}">${c.icon} ${e$(c.category_name)}</button>`).join("")}</div>
     <div id="xoth" ${v.category_id === "other" ? "" : "hidden"}><label for="xcn">Type a category (optional)</label>
       <input id="xcn" maxlength="30" placeholder="e.g. Medical, Gift, Rent, Education"><div class="sub">It's saved as a new category you can pick next time.</div></div>
+    <label for="xpay">Pay by</label><select id="xpay"><option value="">Not set</option>${Object.entries(PAY).map(([k, n]) => `<option value="${k}" ${v.pay_by === k ? "selected" : ""}>${n}</option>`).join("")}</select>
     <label for="xd">Description</label><input id="xd" maxlength="140" placeholder="e.g. Petrol" value="${e$(v.description)}">
     <label for="xt">Date & time</label><input id="xt" type="datetime-local" value="${localInput(v.transaction_datetime)}">
     <label for="xg">Tags (optional, comma separated)</label><input id="xg" placeholder="office lunch, weekend trip" value="${e$((v.tags || []).join(", "))}">
@@ -1014,7 +1016,7 @@ async function openSheet(e, preset){
     if (v.category_id === "other" && q("#xcn").value.trim()) v.category_id = await addCategory(q("#xcn").value);
     const t = q("#xt").value ? new Date(q("#xt").value).getTime() : Date.now();
     try {
-      const fields = { amount, category_id: v.category_id, description: q("#xd").value, notes: q("#xn").value, tags: q("#xg").value.split(","), transaction_datetime: t };
+      const fields = { amount, category_id: v.category_id, description: q("#xd").value, notes: q("#xn").value, tags: q("#xg").value.split(","), transaction_datetime: t, pay_by: q("#xpay").value };
       if (preset && preset.source) Object.assign(fields, { source: preset.source, source_ref: preset.source_ref });
       if (preset && preset.notes && !e) fields.notes = fields.notes || preset.notes;
       let saved = await saveExpense(fields, e);
@@ -1080,9 +1082,9 @@ function exportList(){
 function csvCell(v){ let s = String(v == null ? "" : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
 function exportCsv(list){
   if (!list.length) { toast("Nothing to export for that period."); return; }
-  const head = ["expense_id", "date", "time", "amount_inr", "category", "description", "notes", "tags", "recurring", "source"];
+  const head = ["expense_id", "date", "time", "amount_inr", "category", "description", "notes", "tags", "recurring", "source", "pay_by"];
   const rows = list.map(e => { const d = new Date(e.transaction_datetime);
-    return [e.expense_id, ymd(d), pad(d.getHours()) + ":" + pad(d.getMinutes()), (e.amount / 100).toFixed(2), catOf(e.category_id).category_name, e.description, e.notes, (e.tags || []).join("; "), e.recurring_rule_id ? "yes" : "no", e.source || "manual"]; });
+    return [e.expense_id, ymd(d), pad(d.getHours()) + ":" + pad(d.getMinutes()), (e.amount / 100).toFixed(2), catOf(e.category_id).category_name, e.description, e.notes, (e.tags || []).join("; "), e.recurring_rule_id ? "yes" : "no", e.source || "manual", PAY[e.pay_by] || ""]; });
   const csv = "﻿" + [head, ...rows].map(r => r.map(csvCell).join(",")).join("\r\n");
   downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "hunter-expenses-" + ymd(Date.now()) + ".csv");
   toast("CSV saved: " + list.length + " expenses");
