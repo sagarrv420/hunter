@@ -16,8 +16,15 @@ const CATS0 = [
   { category_id: "groceries", category_name: "Groceries", icon: "🥬" },
   { category_id: "electronics", category_name: "Electronics", icon: "🔌" },
   { category_id: "bills", category_name: "Bills & recharges", icon: "🧾" },
+  { category_id: "rent", category_name: "Rent & housing", icon: "🏠" },
+  { category_id: "subs", category_name: "Subscriptions", icon: "📺" },
+  { category_id: "fun", category_name: "Entertainment", icon: "🎬" },
+  { category_id: "health", category_name: "Health", icon: "💊" },
+  { category_id: "education", category_name: "Education", icon: "🎓" },
+  { category_id: "loans", category_name: "Loans & cards", icon: "💳" },
   { category_id: "other", category_name: "Other / Miscellaneous", icon: "📦" }
 ];
+const SAME = { rent: /^(house )?rent\b|^housing/, subs: /^subscription/, fun: /^entertainment/, health: /^(health|medical)/, education: /^education/, loans: /^(loan|emi)/ };   // names you may already have added yourself
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const rupees = p => (p / 100);
 const inr = p => { const v = Math.round(p) / 100; return "₹" + v.toLocaleString("en-IN", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
@@ -83,11 +90,11 @@ async function boot(){
   EXP = await getAll("expenses"); RULES = await getAll("rules"); BUDGETS = await getAll("budgets");
   if (!META.categories){
     await saveCats(CATS0.map((c, i) => Object.assign({ is_active: true, sort_order: i }, c)), true);
-  } else if (!META.categories.some(c => c.category_id === "bills")){
-    // existing phones: add Bills just before Other
-    const list = META.categories.slice(), other = list.find(c => c.category_id === "other");
-    list.push(Object.assign({ is_active: true, sort_order: other ? other.sort_order - 0.5 : list.length }, CATS0.find(c => c.category_id === "bills")));
-    await saveCats(list);
+  } else {
+    // existing phones: add the newer categories just before Other, unless you already made one like it
+    const have = META.categories, other = have.find(c => c.category_id === "other"), at = other ? other.sort_order : have.length;
+    const add = CATS0.filter(c => !have.some(x => x.category_id === c.category_id || (x.custom && SAME[c.category_id] && SAME[c.category_id].test(norm(x.category_name)))));
+    if (add.length) await saveCats(have.concat(add.map((c, i) => Object.assign({ is_active: true, sort_order: at - 0.5 + i * 0.01 }, c))));
   }
   CATS = META.categories;
   SETTINGS = Object.assign({ week_start_day: 1, reminder_enabled: false, reminder_time: "21:00", backup_preference: "drive" }, META.settings || {});
@@ -201,6 +208,14 @@ function totalsNow(){
 
 /* ======================= budgets & alerts (SRS 7) ======================= */
 function budgetFor(cat){ return BUDGETS.find(b => !b.is_deleted && (b.category_id || null) === (cat || null) && (b.period_month === "*" || b.period_month === ym(Date.now()))); }
+/* amt in paise; 0 removes the limit */
+async function setBudget(cat, amt, old = budgetFor(cat)){
+  if (!old && !amt) return;
+  const b = old || { budget_id: uid(), category_id: cat || null, period_month: "*", created_at: Date.now(), version: 0 };
+  Object.assign(b, { updated_at: Date.now(), version: (b.version || 0) + 1, is_deleted: !amt, sync_status: "pending" }); if (amt) b.amount_limit = amt;
+  await put("budgets", b); if (!BUDGETS.includes(b)) BUDGETS.push(b);
+  changed();
+}
 function budgetStatus(monthStart){
   const list = inRange(monthStart, addMonths(monthStart, 1)), out = [];
   for (const b of BUDGETS.filter(b => !b.is_deleted)){
@@ -230,6 +245,61 @@ async function checkBudgets(e){
 }
 function notify(title, text){
   if (typeof NATIVE !== "undefined" && NATIVE) hp("notify", { title, text }).catch(() => toast(text)); else toast(text);
+}
+
+/* ======================= savings suggestions ======================= */
+/* Works on the spends already recorded here. Limits are the same ones as in Budgets.
+   Income, savings goal and cut percentages are kept apart in localStorage: app.js leaves them out of the backup, and sync never sees them. */
+const SAVE_KEY = "hunter.save";
+let PLAN = Object.assign({ income: 0, goal: 0, cuts: {} }, LS.get(SAVE_KEY, {}));
+const savePlan = () => LS.set(SAVE_KEY, PLAN);
+/* starting guesses: share to cut, and how */
+const TIPS = {
+  rent: [0, "Hard to cut month to month. Compare local rents before you renew."],
+  groceries: [10, "Plan the week's meals, shop from a list, and buy staples in bulk."],
+  food: [30, "Swap a few orders a week for home-cooked meals and skip delivery fees."],
+  travel: [15, "Combine trips, share rides, or use a monthly bus or metro pass."],
+  fuel: [15, "Combine trips, keep tyres at the right pressure, and ride at a steady speed."],
+  bills: [10, "Compare phone and internet plans, and cut standby and cooling use."],
+  subs: [30, "Cancel anything you haven't used this month. Share family plans."],
+  shopping: [25, "Wait 48 hours before buying anything that isn't essential."],
+  electronics: [25, "Wait for a sale, and check repair or refurbished prices first."],
+  fun: [25, "Set a weekly amount and look for free or off-peak options."],
+  health: [0, "Don't cut care. Ask about generic medicines and insurance claims."],
+  education: [0, "Look for used books, free courses and early-payment discounts."],
+  loans: [0, "Pay on time, and clear the highest-interest balance first."],
+  other: [20, "Move repeat items into a proper category so you can see them."]
+};
+const FIXED = /\b(rent|emi|loan|insurance|premium|school|college|tuition|hospital|medicines?)\b/;   // never suggest cutting these, whatever category they were saved in
+function tipFor(id){
+  if (TIPS[id]) return TIPS[id];
+  const name = norm(catOf(id).category_name), like = Object.keys(SAME).find(k => SAME[k].test(name));
+  return like ? TIPS[like] : FIXED.test(name) ? [0, "A fixed cost. Compare prices when it comes up for renewal."] : [10, "Set a monthly limit here, and check it before you spend."];
+}
+const cutFor = id => PLAN.cuts[id] ?? tipFor(id)[0];
+const wholeRs = p => Math.round(p / 100) * 100;
+function savings(m0){
+  const list = inRange(m0, addMonths(m0, 1)), now = Object.fromEntries(byCat(list)), prev = Object.fromEntries(byCat(inRange(addMonths(m0, -1), m0)));
+  const lim = {}; budgetStatus(m0).forEach(s => { if (s.b.category_id) lim[s.b.category_id] = s.b.amount_limit; });
+  const rows = [...new Set([...Object.keys(now), ...Object.keys(prev), ...Object.keys(lim)])].map(id => {
+    const spent = now[id] || 0, limit = lim[id] || 0, cut = cutFor(id);
+    const fixed = cut ? sum(list.filter(e => e.category_id === id && FIXED.test(norm(e.description)))) : 0;
+    return { id, spent, prev: prev[id] || 0, limit, cut, fixed, over: limit > 0 && spent > limit, save: wholeRs(Math.max((spent - fixed) * cut / 100, limit ? spent - limit : 0)) };
+  }).sort((a, b) => b.save - a.save || b.spent - a.spent);
+  return { rows, spent: sum(list), total: rows.reduce((a, r) => a + r.save, 0) };
+}
+/* Is the goal still within reach? */
+function goalCheck(m0, s){
+  if (!PLAN.income || !PLAN.goal) return ["", "Add your income and savings goal to see if you're on track."];
+  if (PLAN.goal >= PLAN.income) return ["bad", "Your savings goal has to be less than your income."];
+  const room = PLAN.income - PLAN.goal - s.spent, current = m0 === startOfMonth(Date.now());
+  if (room >= 0){
+    if (!current) return ["ok", `Goal met, with ${inr(wholeRs(room))} to spare.`];
+    const d = new Date(), days = daysIn(d.getFullYear(), d.getMonth()) - d.getDate() + 1;
+    return ["ok", `On track. You can still spend ${inr(wholeRs(room))} this month, about ${inr(wholeRs(room / days))} a day, and meet your goal.`];
+  }
+  const short = wholeRs(-room);
+  return ["bad", `${inr(short)} short of your goal. ` + (s.total >= short ? "Making the cuts below would cover it." : `Even the cuts below would leave a gap of ${inr(short - s.total)}.`)];
 }
 
 /* ======================= recurring (SRS 6) ======================= */
@@ -294,7 +364,7 @@ async function generateOccurrence(r, p){
 }
 
 /* ======================= Gmail / SMS suggestions ======================= */
-const LEDGER_CAT = { Food: "food", Groceries: "groceries", Shopping: "shopping", Travel: "travel", Fuel: "fuel", "Bills & recharge": "bills" };
+const LEDGER_CAT = { Food: "food", Groceries: "groceries", Shopping: "shopping", Travel: "travel", Fuel: "fuel", "Bills & recharge": "bills", Entertainment: "fun" };
 function suggestions(){
   const L = (window.HunterLedger && HunterLedger.list()) || [], dismissed = META.suggestDismissed || {};
   const used = new Set(EXP.map(e => e.source_ref).filter(Boolean)), since = startOfMonth(Date.now());   // this month only
@@ -310,7 +380,7 @@ function suggestions(){
   }
   return cand.filter(t => !t._logged)
     .slice(0, 40).map(t => ({ t, category_id: learned(t.merchant) || learned(t.platform) ||
-      (/croma|reliance digital|apple|samsung|vijay sales/i.test(t.platform + " " + t.merchant) ? "electronics" : (LEDGER_CAT[t.cat] || "other")) }));
+      (/croma|reliance digital|apple|samsung|vijay sales/i.test(t.platform + " " + t.merchant) ? "electronics" : ownCat(LEDGER_CAT[t.cat] || "other")) }));
 }
 
 /* expenses that look like the same payment saved twice (usually once from Gmail, once from SMS) */
@@ -338,14 +408,22 @@ function dupView(){
 
 /* ======================= chat & voice entry ======================= */
 /* "spent 150 on petrol", "lunch 220", "paid ₹499 for netflix", "auto 80 yesterday", "petrol ka 500 kharcha" */
+/* a built-in category may be missing because you made your own, such as Medical for Health */
+const ownCat = id => !id || CATS.some(c => c.category_id === id) ? id : (CATS.find(c => c.custom && SAME[id] && SAME[id].test(norm(c.category_name))) || { category_id: "other" }).category_id;
 const KW = [
+  ["loans", /\b(emi|loan|credit card)\b/],
+  ["subs", /\b(netflix|hotstar|spotify|prime video|youtube premium|zee5|sonyliv|subscription)\b/],
+  ["fun", /\b(movies?|cinema|concert|bookmyshow|pvr|inox)\b/],
+  ["health", /\b(doctor|hospital|clinic|medicines?|pharmacy|medical|dentist|apollo)\b/],
   ["fuel", /\b(petrol|diesel|fuel|cng|bunk|pump)\b/],
   ["food", /\b(lunch|dinner|breakfast|snacks?|tea|chai|coffee|food|meal|swiggy|zomato|biryani|pizza|burger|restaurant|hotel|juice|dosa|idli|tiffin|canteen)\b/],
   ["travel", /\b(uber|ola|rapido|auto|cab|taxi|bus|train|metro|flight|ticket|toll|parking|travel|fastag)\b/],
   ["groceries", /\b(grocer(y|ies)|vegetables?|veggies|fruits?|milk|dmart|bigbasket|blinkit|zepto|instamart|kirana|rice|atta|sabzi)\b/],
   ["electronics", /\b(phone|mobile|laptop|charger|cable|headphones?|earphones?|earbuds|mouse|keyboard|tv|electronics?|gadget)\b/],
   ["shopping", /\b(amazon|flipkart|myntra|ajio|meesho|clothes|shirt|shoes|jeans|shopping|dress|bag)\b/],
-  ["bills", /\b(bills?|electricity|current|bescom|water|gas|cylinder|rent|recharge|wifi|broadband|internet|jio|airtel|vi|bsnl|dth|tata ?play|emi|insurance|premium|maintenance|subscription)\b/]
+  ["rent", /\brent\b/],
+  ["bills", /\b(bills?|electricity|current|bescom|water|gas|cylinder|recharge|wifi|broadband|internet|jio|airtel|vi|bsnl|dth|tata ?play|insurance|premium|maintenance)\b/],
+  ["education", /\b(school|college|tuition|course|exam|books?)\b/]
 ];
 const VERB = /\b(spent|spend|paid|pay|expense|kharcha?|kharchi|bought|purchase[ds]?)\b/;
 function parseExpense(text){
@@ -357,7 +435,7 @@ function parseExpense(text){
   const amount = toPaise(nums[0][1].replace(/,/g, "") + (nums[0][2] ? "." + nums[0][2] : ""));
   if (!(amount >= 100)) return null;                          // at least ₹1
   const words = t.replace(nums[0][0], " ").split(/\s+/).filter(Boolean);
-  const hasVerb = VERB.test(t), kwCat = (KW.find(([, re]) => re.test(t)) || [])[0];
+  const hasVerb = VERB.test(t), kwCat = ownCat((KW.find(([, re]) => re.test(t)) || [])[0]);
   const learnedCat = learned(t.replace(nums[0][0], " "));
   const rest = norm(t.replace(nums[0][0], " "));
   const named = CATS.filter(c => c.is_active && c.category_id !== "other").find(c => rest.split(" ").some(w => w.length > 2 && norm(c.category_name).split(" ").includes(w)) || rest === norm(c.category_name));
@@ -500,12 +578,13 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 .xp-tbl{width:100%;border-collapse:collapse;font-size:13.5px}.xp-tbl td,.xp-tbl th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}.xp-tbl td.n,.xp-tbl th.n{text-align:right;font-variant-numeric:tabular-nums}
 </style>`);
 
-let view = { tab: "home", more: false, q: "", cat: "", from: "", to: "", tag: "", show: 60, calMonth: null, calDay: null, wk: 0, mo: 0, lm: null };   // lm: Ledger month on screen (null = this month)
-const TABS = [["home", "Overview"], ["ledger", "Ledger"], ["calendar", "Calendar"], ["reports", "Reports"], ["budgets", "Budgets"], ["recurring", "Recurring"], ["more", "Export & sync"]];
+let view = { tab: "home", more: false, q: "", cat: "", from: "", to: "", tag: "", show: 60, calMonth: null, calDay: null, wk: 0, mo: 0, sv: 0, lm: null };   // lm: Ledger month on screen (null = this month)
+const TABS = [["home", "Overview"], ["save", "Save money"], ["ledger", "Ledger"], ["calendar", "Calendar"], ["reports", "Reports"], ["budgets", "Budgets"], ["recurring", "Recurring"], ["more", "Export & sync"]];
 
 function shell(inner){
   return backBtn + `<div class="panel" id="xp"><h2>Expenses</h2>
     ${view.tab === "home" ? `<div class="jx"><div>${monthName(startOfMonth(Date.now()))}</div><div class="jbig">${inr(totalsNow().month)}</div></div>` : ""}
+    ${view.tab === "save" && ready ? `<div class="jx"><div>${view.sv ? "You could have saved" : "You could save"}</div><div class="jbig">${inr(savings(addMonths(startOfMonth(Date.now()), view.sv)).total)}</div></div>` : ""}
     <div class="xp-tabs">${TABS.map(([k, l]) => `<button class="chipb ${view.tab === k ? "on" : ""}" data-xtab="${k}">${l}</button>`).join("")}</div>
     ${inner}</div>`;
 }
@@ -545,6 +624,7 @@ function homeView(){
     ${HunterArt.blocks(top)}
     ${bud ? `<div class="sub" style="margin-top:8px">Monthly budget: ${inr(bud.spent)} of ${inr(bud.b.amount_limit)} · <b style="color:${bud.pct >= 1 ? "var(--bad)" : bud.pct >= .8 ? "var(--warn)" : "var(--ok)"}">${bud.left >= 0 ? inr(bud.left) + " left" : inr(-bud.left) + " over"}</b></div>` : ""}
     <button class="btn primary xp-add" data-xadd>＋ Add expense</button>
+    ${saveLine(m0)}
     ${syncLine()}`;
   const dups = dupPairs();
   if (dups.length) html += `<div class="xp-h">Possible duplicates <small>${dups.length}</small></div><button class="chipb" data-xtab="dups">Review ${dups.length} pair${dups.length > 1 ? "s" : ""}</button>`;
@@ -668,6 +748,73 @@ function budgetsView(){
     <div class="xp-err" id="xberr"></div>`;
 }
 
+/* ---------- Save money ---------- */
+function saveLine(m0){
+  const s = savings(m0); if (!s.total) return "";
+  return `<button class="xp-row" data-xtab="save"><span class="ic" aria-hidden="true">💡</span><b>You could save ${inr(s.total)}</b><span class="v">›</span><span class="s">Start with ${e$(catOf(s.rows[0].id).category_name)}</span></button>`;
+}
+function planHtml(m0, s){
+  const left = PLAN.income - s.spent, [cls, msg] = goalCheck(m0, s);
+  return `${PLAN.income ? `<div class="sub">${left >= 0 ? "Left over" : "Overspent"} <b style="color:${left >= 0 ? "var(--text)" : "var(--bad)"}">${inr(Math.abs(left))}</b> after spending ${inr(s.spent)}</div>` : ""}
+    <div style="margin-top:6px;${cls ? `font-weight:700;color:var(--${cls})` : "color:var(--muted)"}">${msg}</div>`;
+}
+function saveRow(r){
+  const c = catOf(r.id), d = r.spent - r.prev;
+  return `<button class="xp-row" data-xsvcat="${e$(r.id)}"><span class="ic" aria-hidden="true">${c.icon}</span><b>${e$(c.category_name)}</b><span class="v" ${r.over ? 'style="color:var(--bad)"' : ""}>${inr(r.spent)}</span>
+    <span class="s">${r.prev ? `Last month ${inr(r.prev)}${d ? ` · ${d > 0 ? "▲" : "▼"} ${inr(Math.abs(d))}` : ""}` : "Nothing last month"}</span>
+    ${r.limit ? `<span class="s" style="display:block"><span class="xp-meter" style="display:block"><i class="${r.over ? "b" : r.spent >= r.limit * .8 ? "w" : ""}" style="width:${Math.min(100, r.spent / r.limit * 100)}%"></i></span>${r.over ? `<b style="font-size:inherit;color:var(--bad)">${inr(r.spent - r.limit)} over your ${inr(r.limit)} limit</b>` : `${inr(r.limit - r.spent)} left of your ${inr(r.limit)} limit`}</span>` : ""}
+    ${r.save ? `<span class="s" style="display:block;color:var(--text)"><b style="font-size:inherit;color:var(--ok)">Save ${inr(r.save)}</b> · ${e$(tipFor(r.id)[1])}</span>` : ""}
+    ${r.fixed ? `<span class="s">${inr(r.fixed)} of fixed costs left out of the cut</span>` : ""}</button>`;
+}
+function saveView(){
+  const m0 = addMonths(startOfMonth(Date.now()), view.sv), s = savings(m0), top = s.rows[0], loan = LS.get("hunter.loan", {}), pay = toPaise(loan.pay || "");
+  const f = v => v ? rupees(v).toLocaleString("en-IN") : "";
+  return `<div class="xp-nav"><button class="chipb" data-xsv="-1" aria-label="Previous month">‹</button><b>${monthName(m0)}</b><button class="chipb" data-xsv="1" aria-label="Next month" ${view.sv >= 0 ? "disabled" : ""}>›</button></div>
+    ${top && top.save ? `<div class="card"><h3>Start with ${e$(catOf(top.id).category_name)}</h3><div class="sub" style="margin-top:4px">Saves about <b style="color:var(--ok)">${inr(top.save)}</b>. ${e$(tipFor(top.id)[1])}</div></div>` : ""}
+    <div class="card" style="margin-top:10px"><h3>Income and goal</h3>
+      <div class="xp-filters" style="margin:10px 0 0"><label class="xp-dl">Monthly income, ₹<input id="xsvinc" inputmode="decimal" autocomplete="off" value="${f(PLAN.income)}"></label><label class="xp-dl">Savings goal, ₹<input id="xsvgoal" inputmode="decimal" autocomplete="off" value="${f(PLAN.goal)}"></label></div>
+      ${!PLAN.income && pay > 0 ? `<button class="chipb" data-xsvpay="${pay}" style="margin-top:8px">Use ${inr(pay)} from Home loan</button>` : ""}
+      <div id="xsvplan" aria-live="polite" style="margin-top:10px">${planHtml(m0, s)}</div></div>
+    <div class="xp-h">Where you can save <small>tap to change</small></div>
+    ${s.rows.length ? s.rows.map(saveRow).join("") : `<div class="xp-empty">No spends in ${monthName(m0)} yet. Add some and your suggestions appear here.</div>`}
+    ${view.sv ? "" : '<button class="btn primary xp-add" data-xadd>＋ Add expense</button>'}
+    <div class="sub" style="margin-top:12px">Income, goal and cuts stay only on this phone. They are not in HUNTER's backup file. The cuts are starting guesses, so change any that don't suit you.</div>
+    <button class="chipb" data-xtab="more" style="margin-top:10px">Export spends for Excel</button>`;
+}
+function saveSheet(id){
+  closeSheet();
+  const c = catOf(id), b = budgetFor(id);
+  sheetEl = document.createElement("div"); sheetEl.className = "xp-sheet"; sheetEl.setAttribute("role", "dialog"); sheetEl.setAttribute("aria-label", c.category_name);
+  sheetEl.innerHTML = `<div><h3 style="margin:0">${c.icon} ${e$(c.category_name)}</h3>
+    <label for="svl">Monthly limit, ₹ (leave empty for none)</label><input id="svl" inputmode="decimal" autocomplete="off" value="${b ? rupees(b.amount_limit) : ""}">
+    <label for="svc">Cut to try, %</label><input id="svc" inputmode="numeric" autocomplete="off" value="${cutFor(id)}">
+    <div class="sub" style="margin-top:8px">${e$(tipFor(id)[1])}</div>
+    <div class="xp-err" id="sverr" role="alert"></div><div class="inline" style="margin-top:10px"><button class="btn primary" data-svsave>Save</button><button class="btn" data-svled>See spends</button><button class="btn" data-svclose>Cancel</button></div></div>`;
+  document.body.appendChild(sheetEl);
+  const el = sheetEl, q = s => el.querySelector(s);
+  el.addEventListener("click", ev => { if (ev.target === el) closeSheet(); });
+  q("[data-svclose]").onclick = closeSheet;
+  q("[data-svled]").onclick = () => { closeSheet(); Object.assign(view, { tab: "ledger", q: "", tag: "", from: "", to: "", cat: id, lm: view.sv ? addMonths(startOfMonth(Date.now()), view.sv) : null }); TV.scrollTop = 0; render(); };
+  q("[data-svsave]").onclick = async () => {
+    const raw = q("#svl").value.trim(), lim = raw ? toPaise(raw) : 0, cutRaw = q("#svc").value.replace(/[%\s]/g, "") || "0", cut = Number(cutRaw);
+    if (raw && !(lim > 0)) { q("#sverr").textContent = "Enter the limit in rupees, for example 5000, or leave it empty."; return; }
+    if (!(cut >= 0 && cut <= 100)) { q("#sverr").textContent = "Enter a cut from 0 to 100."; return; }
+    await setBudget(id, lim);
+    if (cut === tipFor(id)[0]) delete PLAN.cuts[id]; else PLAN.cuts[id] = cut;
+    savePlan(); closeSheet(); toast(c.category_name + " updated"); render();
+  };
+}
+function bindSave(q, on){
+  on("[data-xsv]", b => { view.sv = Math.min(0, view.sv + +b.dataset.xsv); render(); });
+  on("[data-xsvcat]", b => saveSheet(b.dataset.xsvcat));
+  on("[data-xsvpay]", b => { PLAN.income = +b.dataset.xsvpay; savePlan(); render(); });
+  // update only the result while typing, so the keyboard stays open
+  for (const [id, k] of [["#xsvinc", "income"], ["#xsvgoal", "goal"]]){ const el = q(id); if (el) el.oninput = () => {
+    const v = el.value.trim() ? toPaise(el.value) : 0, box = q("#xsvplan");
+    if (Number.isNaN(v)) { box.innerHTML = '<div style="color:var(--bad)">Enter amounts as numbers, for example 50000.</div>'; return; }
+    PLAN[k] = v; savePlan(); const m0 = addMonths(startOfMonth(Date.now()), view.sv); box.innerHTML = planHtml(m0, savings(m0)); }; }
+}
+
 /* ---------- Recurring (SRS 6) ---------- */
 function recurringView(){
   const det = detectRecurring(), rules = RULES.filter(r => !r.is_deleted && r.status !== "cancelled");
@@ -729,7 +876,7 @@ function moreView(){
 /* ---------- render ---------- */
 function render(){
   if (!ready){ TV.innerHTML = shell('<div class="sub">Opening your expenses…</div>'); bindTools(); whenReady().then(render); return; }
-  const body = { home: homeView, ledger: ledgerView, calendar: calendarView, reports: reportsView, budgets: budgetsView, recurring: recurringView, more: moreView, suggest: suggestView, dups: dupView }[view.tab] || homeView;
+  const body = { home: homeView, ledger: ledgerView, calendar: calendarView, reports: reportsView, budgets: budgetsView, save: saveView, recurring: recurringView, more: moreView, suggest: suggestView, dups: dupView }[view.tab] || homeView;
   const y = TV.scrollTop;
   TV.innerHTML = shell(body());
   if (window.HunterLook) HunterLook.dress();   // adds the picture header first, so the scroll position fits
@@ -763,14 +910,12 @@ function bind(){
   on("[data-xbsave]", async () => {
     const amt = toPaise(q("#xbamt").value), cat = q("#xbcat").value || null, err = q("#xberr");
     if (!(amt > 0)) { err.textContent = "Enter a monthly limit in rupees, for example 5000."; return; }
-    const b = budgetFor(cat) || { budget_id: uid(), category_id: cat, period_month: "*", created_at: Date.now(), version: 0 };
-    Object.assign(b, { amount_limit: amt, updated_at: Date.now(), version: (b.version || 0) + 1, is_deleted: false, sync_status: "pending" });
-    await put("budgets", b); const i = BUDGETS.findIndex(x => x.budget_id === b.budget_id); if (i >= 0) BUDGETS[i] = b; else BUDGETS.push(b);
-    changed(); toast("Budget saved"); render();
+    await setBudget(cat, amt); toast("Budget saved"); render();
   });
   on("[data-xbedit]", b => { const x = BUDGETS.find(y => y.budget_id === b.dataset.xbedit); if (!x) return; q("#xbcat").value = x.category_id || ""; q("#xbamt").value = rupees(x.amount_limit); q("#xbamt").focus(); });
   on("[data-xbdel]", async b => { const x = BUDGETS.find(y => y.budget_id === b.dataset.xbdel); if (!x || !confirm("Remove this budget?")) return;
-    Object.assign(x, { is_deleted: true, updated_at: Date.now(), version: (x.version || 0) + 1, sync_status: "pending" }); await put("budgets", x); changed(); render(); });
+    await setBudget(x.category_id, 0, x); render(); });
+  bindSave(q, on);
   /* recurring */
   on("[data-xrok]", async b => { const d = detectRecurring().find(x => x.key === b.dataset.xrok); if (!d) return;
     const last = d.dates[d.dates.length - 1];
